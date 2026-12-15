@@ -1,0 +1,87 @@
+import NoxxieKit
+import SwiftUI
+
+struct RootView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Group {
+            switch app.phase {
+            case .loading:
+                ZStack {
+                    Theme.background.ignoresSafeArea()
+                    NoxxieLogo(size: 72)
+                }
+            case .signedOut:
+                LoginView()
+            case .signedIn:
+                MainTabs()
+            case .offline(let reason):
+                OfflineView(reason: reason)
+            }
+        }
+        .alert("Algo deu errado", isPresented: Binding(get: { app.alert != nil }, set: { if !$0 { app.alert = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(app.alert ?? "")
+        }
+    }
+}
+
+struct MainTabs: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        TabView {
+            ServersView()
+                .tabItem { Label("Servidores", systemImage: "square.grid.2x2") }
+            ConversationsView()
+                .tabItem { Label("Mensagens", systemImage: "bubble.left.and.bubble.right") }
+                .badge(app.conversations.reduce(0) { $0 + app.unreadCount(channelId: $1.channel.id) })
+            FriendsView()
+                .tabItem { Label("Amigos", systemImage: "person.2") }
+                .badge(app.friends.incoming.count)
+            ProfileView()
+                .tabItem { Label("Você", systemImage: "person.crop.circle") }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // O iOS derruba o WebSocket em segundo plano; ao voltar, atualiza.
+            if phase == .active { Task { await app.reload() } }
+        }
+    }
+}
+
+struct OfflineView: View {
+    @Environment(AppModel.self) private var app
+    let reason: String
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Sem conexão", systemImage: "wifi.slash")
+        } description: {
+            Text(reason)
+        } actions: {
+            Button("Tentar de novo") { Task { await app.bootstrap() } }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(Theme.onBrand)
+        }
+    }
+}
+
+/// Aviso fino no topo quando o realtime caiu.
+struct ConnectionBanner: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if !app.connected {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.mini)
+                Text("Reconectando…").font(.footnote)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            .background(Theme.raised)
+        }
+    }
+}

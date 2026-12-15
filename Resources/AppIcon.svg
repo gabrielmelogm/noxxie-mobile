@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- noxxie app icon. iOS: quadrado e opaco, o sistema arredonda os cantos. -->
+  <rect width="1024" height="1024" fill="#1B1B1B" />
+  <g transform="translate(512 512) scale(6.6) translate(-50 -50)" fill="none" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="22,22 50,50 22,78" stroke="#FFFFFF" />
+    <polyline points="78,22 50,50 78,78" stroke="#D4F542" />
+  </g>
+</svg>

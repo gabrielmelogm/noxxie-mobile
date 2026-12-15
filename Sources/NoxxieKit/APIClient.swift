@@ -1,0 +1,245 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public enum APIError: Error, LocalizedError, Equatable, Sendable {
+    /// 401: a sessão acabou ou foi encerrada.
+    case unauthorized
+    /// Resposta `{"error": "..."}` da API, já em português.
+    case server(status: Int, message: String)
+    case invalidResponse
+    case network(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unauthorized: "Sua sessão expirou. Entre de novo."
+        case .server(_, let message): message
+        case .invalidResponse: "Resposta inválida do servidor."
+        case .network: "Não foi possível falar com o servidor. Verifique sua conexão."
+        }
+    }
+}
+
+public enum NoxxieJSON {
+    public static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let text = try container.decode(String.self)
+            guard let date = parseDate(text) else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Data inválida: \(text)")
+            }
+            return date
+        }
+        return decoder
+    }
+
+    public static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    /// RFC 3339 do chrono, com ou sem fração de segundo (até nanossegundos).
+    public static func parseDate(_ text: String) -> Date? {
+        if let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
+            return date
+        }
+        if let date = try? Date(text, strategy: Date.ISO8601FormatStyle()) {
+            return date
+        }
+        // Fração com mais casas do que o parser aceita: corta em milissegundos.
+        guard let dot = text.firstIndex(of: "."),
+              let zone = text[dot...].firstIndex(where: { $0 == "Z" || $0 == "+" || $0 == "-" })
+        else { return nil }
+        let fraction = text[text.index(after: dot)..<zone].prefix(3)
+        let trimmed = text[..<dot] + "." + fraction + text[zone...]
+        return try? Date(String(trimmed), strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    }
+}
+
+/// Cliente da API REST do noxxie (`https://api.noxxie.io/api`).
+public actor APIClient {
+    public static let production = URL(string: "https://api.noxxie.io/api")!
+
+    public let baseURL: URL
+    private var token: String?
+    private let session: URLSession
+    private let decoder = NoxxieJSON.decoder()
+    private let encoder = NoxxieJSON.encoder()
+
+    public init(baseURL: URL = APIClient.production, token: String? = nil) {
+        self.baseURL = baseURL
+        self.token = token
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 20
+        self.session = URLSession(configuration: config)
+    }
+
+    public func setToken(_ token: String?) { self.token = token }
+
+    /// URL do WebSocket: `wss://…/api/realtime`.
+    public nonisolated var realtimeURL: URL {
+        var components = URLComponents(url: baseURL.appendingPathComponent("realtime"), resolvingAgainstBaseURL: false)!
+        components.scheme = components.scheme == "https" ? "wss" : "ws"
+        return components.url!
+    }
+
+    /// A API devolve arquivos como `/api/files/…`; resolve contra a base.
+    public nonisolated func mediaURL(_ path: String?) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
+        if path.hasPrefix("https://") || path.hasPrefix("http://") { return URL(string: path) }
+        let relative = path.hasPrefix("/api/") ? String(path.dropFirst(4)) : path
+        return URL(string: baseURL.absoluteString + relative)
+    }
+
+    // MARK: - Rotas
+
+    public func googleConfig() async throws -> GoogleConfig {
+        try await send("GET", "/auth/google/config", authenticated: false)
+    }
+
+    public func googleLogin(code: String, codeVerifier: String, redirectURI: String) async throws -> AuthSession {
+        struct Body: Encodable { let code, codeVerifier, redirectUri, platform: String }
+        // A API só aceita redirect de loopback na plataforma `desktop`, que é
+        // o que o app usa (veja LoopbackServer).
+        return try await send("POST", "/auth/google", body: Body(code: code, codeVerifier: codeVerifier, redirectUri: redirectURI, platform: "desktop"), authenticated: false)
+    }
+
+    public func discordAuthEnabled() async throws -> Bool {
+        struct Config: Decodable { let enabled: Bool }
+        let config: Config = try await send("GET", "/auth/discord/config", authenticated: false)
+        return config.enabled
+    }
+
+    public func discordAuthStart(port: UInt16, state: String) async throws -> URL {
+        struct Body: Encodable { let platform: String; let port: UInt16; let state: String }
+        struct Response: Decodable { let url: String }
+        let response: Response = try await send("POST", "/auth/discord/start", body: Body(platform: "desktop", port: port, state: state), authenticated: false)
+        guard let url = URL(string: response.url) else { throw APIError.invalidResponse }
+        return url
+    }
+
+    public func discordLogin(ticket: String) async throws -> AuthSession {
+        struct Body: Encodable { let ticket: String }
+        return try await send("POST", "/auth/discord", body: Body(ticket: ticket), authenticated: false)
+    }
+
+    public func logout() async throws {
+        try await sendEmpty("POST", "/auth/logout")
+    }
+
+    public func me() async throws -> User { try await send("GET", "/me") }
+
+    public func servers() async throws -> [Server] { try await send("GET", "/servers") }
+
+    public func channels(serverId: String) async throws -> [Channel] {
+        try await send("GET", "/servers/\(serverId)/channels")
+    }
+
+    public func messages(channelId: String, before: String? = nil, limit: Int = 50) async throws -> MessagePage {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        return try await send("GET", "/channels/\(channelId)/messages", query: query)
+    }
+
+    public func sendMessage(channelId: String, _ body: SendMessageBody) async throws -> Message {
+        try await send("POST", "/channels/\(channelId)/messages", body: body)
+    }
+
+    public func editMessage(channelId: String, messageId: String, content: String) async throws -> Message {
+        struct Body: Encodable { let content: String }
+        return try await send("PATCH", "/channels/\(channelId)/messages/\(messageId)", body: Body(content: content))
+    }
+
+    public func deleteMessage(channelId: String, messageId: String) async throws {
+        try await sendEmpty("DELETE", "/channels/\(channelId)/messages/\(messageId)")
+    }
+
+    public func toggleReaction(channelId: String, messageId: String, emoji: String, add: Bool) async throws -> [Reaction] {
+        let encoded = emoji.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? emoji
+        return try await send(add ? "PUT" : "DELETE", "/channels/\(channelId)/messages/\(messageId)/reactions/\(encoded)")
+    }
+
+    public func markRead(channelId: String, messageId: String) async throws {
+        struct Body: Encodable { let messageId: String }
+        struct Response: Decodable { let channelId: String }
+        let _: Response = try await send("POST", "/channels/\(channelId)/read", body: Body(messageId: messageId))
+    }
+
+    public func readStates() async throws -> [ReadState] { try await send("GET", "/reads") }
+
+    public func conversations() async throws -> [Conversation] { try await send("GET", "/dms") }
+
+    public func openConversation(userId: String) async throws -> Conversation {
+        struct Body: Encodable { let userId: String }
+        return try await send("POST", "/dms", body: Body(userId: userId))
+    }
+
+    public func friends() async throws -> FriendList { try await send("GET", "/friends") }
+
+    public func acceptFriend(userId: String) async throws {
+        struct Response: Decodable { let status: String }
+        let _: Response = try await send("POST", "/friends/requests/\(userId)/accept")
+    }
+
+    public func removeFriend(userId: String) async throws {
+        try await sendEmpty("DELETE", "/friends/\(userId)")
+    }
+
+    // MARK: - Transporte
+
+    private struct Empty: Encodable {}
+
+    private func send<Response: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], authenticated: Bool = true) async throws -> Response {
+        try await send(method, path, query: query, body: Optional<Empty>.none, authenticated: authenticated)
+    }
+
+    private func send<Body: Encodable, Response: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Body?, authenticated: Bool = true) async throws -> Response {
+        let data = try await perform(method, path, query: query, body: body, authenticated: authenticated)
+        do {
+            return try decoder.decode(Response.self, from: data)
+        } catch {
+            throw APIError.invalidResponse
+        }
+    }
+
+    private func sendEmpty(_ method: String, _ path: String) async throws {
+        _ = try await perform(method, path, query: [], body: Optional<Empty>.none, authenticated: true)
+    }
+
+    private func perform<Body: Encodable>(_ method: String, _ path: String, query: [URLQueryItem], body: Body?, authenticated: Bool) async throws -> Data {
+        var components = URLComponents(string: baseURL.absoluteString + path)!
+        if !query.isEmpty { components.queryItems = query }
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = try encoder.encode(body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if authenticated {
+            guard let token else { throw APIError.unauthorized }
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw APIError.network(error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        switch http.statusCode {
+        case 200..<300:
+            return data
+        case 401:
+            throw APIError.unauthorized
+        default:
+            let message = (try? decoder.decode(APIErrorBody.self, from: data))?.error
+            throw APIError.server(status: http.statusCode, message: message ?? "Algo deu errado (\(http.statusCode)).")
+        }
+    }
+}
