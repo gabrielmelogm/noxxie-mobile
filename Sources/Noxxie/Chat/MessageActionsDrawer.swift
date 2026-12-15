@@ -1,0 +1,150 @@
+import NoxxieKit
+import SwiftUI
+
+enum MessageAction {
+    case react(String)
+    case reply
+    case copy
+    case edit
+    case delete
+}
+
+struct MessageActionsDrawer: View {
+    let message: Message
+    let me: String?
+    let canReply: Bool
+    let onAction: (MessageAction) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var showsReactions = false
+
+    private static let quickReactions = ["👍", "❤️", "😂", "😮", "😢"]
+    private var canManage: Bool { message.author.id == me && message.discordId == nil }
+    private var myReactions: Set<String> {
+        guard let me else { return [] }
+        return Set((message.reactions ?? []).filter { $0.users.contains(me) }.map(\.emoji))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            if showsReactions {
+                EmojiPicker(selected: myReactions) { onAction(.react($0)) }
+            } else {
+                ScrollView {
+                    VStack(spacing: 14) {
+                        if canReply {
+                            quickReactions
+                            actionRow("Responder", icon: "arrowshape.turn.up.left", action: .reply)
+                                .background(Theme.raised, in: .rect(cornerRadius: 14))
+                        }
+                        if !message.content.isEmpty || canManage {
+                            otherActions
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(28)
+        .presentationBackground(Theme.surface)
+    }
+
+    private var header: some View {
+        HStack {
+            if showsReactions {
+                Button {
+                    showsReactions = false
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Voltar às ações da mensagem")
+            }
+            Text(showsReactions ? "Reagir à mensagem" : "Ações da mensagem")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Fechar")
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, showsReactions ? 6 : 16)
+        .padding(.trailing, 8)
+        .padding(.top, 12)
+    }
+
+    private var quickReactions: some View {
+        HStack(spacing: 4) {
+            ForEach(Self.quickReactions, id: \.self) { emoji in
+                reactionButton(emoji)
+            }
+            Button {
+                showsReactions = true
+            } label: {
+                Image(systemName: "face.smiling")
+                    .font(.title2)
+                    .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
+                    .background(Theme.raised, in: .rect(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mais reações")
+        }
+    }
+
+    private func reactionButton(_ emoji: String) -> some View {
+        let selected = myReactions.contains(emoji)
+        return Button { onAction(.react(emoji)) } label: {
+            Text(emoji)
+                .font(.title2)
+                .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
+                .background(selected ? Theme.brandSoft : Theme.raised, in: .rect(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Theme.brand : .clear))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(selected ? "Remover reação \(emoji)" : "Reagir com \(emoji)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var otherActions: some View {
+        VStack(spacing: 0) {
+            if !message.content.isEmpty {
+                actionRow("Copiar texto", icon: "doc.on.doc", action: .copy)
+            }
+            if canManage {
+                if !message.content.isEmpty { Divider().padding(.leading, 48) }
+                actionRow("Editar", icon: "pencil", action: .edit)
+                Divider().padding(.leading, 48)
+                actionRow("Apagar", icon: "trash", action: .delete, role: .destructive)
+            }
+        }
+        .background(Theme.raised, in: .rect(cornerRadius: 14))
+    }
+
+    private func actionRow(_ title: String, icon: String, action: MessageAction, role: ButtonRole? = nil) -> some View {
+        Button(role: role) { onAction(action) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .frame(width: 22)
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(role == .destructive ? Color.red : Color.primary)
+    }
+}

@@ -5,7 +5,6 @@ struct GifPicker: View {
     let onPick: (GifChoice) -> Void
 
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var request = Request(search: "")
     @State private var completed: Request?
@@ -13,8 +12,8 @@ struct GifPicker: View {
     @State private var resultsSearch: String?
     @State private var hasNext = false
     @State private var error: String?
-    @State private var selected: Gif?
-    @FocusState private var searchFocused: Bool
+
+    private static let topics = ["Olá", "Risada", "Amor", "Aplausos", "Valeu"]
 
     private struct Request: Equatable {
         let search: String
@@ -31,72 +30,46 @@ struct GifPicker: View {
 
     var body: some View {
         let requested = request
-        NavigationStack {
-            VStack(spacing: 0) {
-                if let selected {
-                    preview(selected)
-                } else {
-                    searchField
-                    resultsList
-                }
-                Text("GIFs por KLIPY")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.muted)
-                    .padding(10)
-            }
-            .background(Theme.background)
-            .navigationTitle("Enviar GIF")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Fechar") { dismiss() }
-                }
-            }
+        VStack(spacing: 6) {
+            PickerSearchField(prompt: "Buscar no Klipy", query: $query)
+            resultsList
+            Text("GIFs por KLIPY")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Theme.muted)
+                .padding(.bottom, 6)
         }
         .onChange(of: search) { _, next in request = Request(search: next) }
         .task(id: requested) { await load(requested) }
     }
 
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.muted)
-            TextField("Buscar GIFs", text: $query)
-                .focused($searchFocused)
-                .submitLabel(.search)
-                .onSubmit { searchFocused = false }
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .accessibilityLabel("Limpar busca")
-            }
-        }
-        .padding(10)
-        .background(Theme.raised, in: .rect(cornerRadius: 10))
-        .padding()
-    }
-
     private var resultsList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                if search.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(Self.topics, id: \.self) { topic in
+                                Button(topic) { query = topic }
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
                 Text(search.isEmpty ? "GIFs em alta" : "Resultados da busca")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
 
                 if resultsSearch == search {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible())], spacing: 8) {
                         ForEach(results) { gif in
-                            Button {
-                                searchFocused = false
-                                selected = gif
-                            } label: {
+                            Button { onPick(gif.choice) } label: {
                                 GifArtwork(path: gif.still ?? gif.thumbnail, fallback: gif.thumbnail)
-                                    .aspectRatio(4 / 3, contentMode: .fit)
+                                    .aspectRatio(16 / 10, contentMode: .fit)
                                     .clipShape(.rect(cornerRadius: 8))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(gif.title.isEmpty ? "Selecionar GIF" : gif.title)
+                            .accessibilityLabel(gif.title.isEmpty ? "Enviar GIF" : "Enviar GIF: \(gif.title)")
                         }
                     }
                 }
@@ -118,29 +91,10 @@ struct GifPicker: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, 12)
         }
         .id(search)
         .scrollDismissesKeyboard(.interactively)
-    }
-
-    private func preview(_ gif: Gif) -> some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                Text(gif.title.isEmpty ? "Prévia do GIF" : gif.title)
-                    .font(.headline)
-                GifPlayback(url: gif.url, still: gif.still, title: gif.title,
-                            width: gif.width, height: gif.height, maxSize: 320)
-                Button("Enviar GIF") {
-                    onPick(gif.choice)
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                Button("Escolher outro GIF") { selected = nil }
-            }
-            .frame(maxWidth: .infinity)
-            .padding()
-        }
     }
 
     private func load(_ requested: Request) async {
