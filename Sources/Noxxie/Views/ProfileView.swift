@@ -59,6 +59,7 @@ struct ProfileView: View {
                     Button("Sair", role: .destructive) { confirmSignOut = true }
                 }
             }
+            .listStyle(.insetGrouped)
             .navigationTitle("Você")
             .onChange(of: voiceJoin) { _, enabled in
                 Task {

@@ -33,6 +33,7 @@ struct ConversationsView: View {
                     }
                 }
             }
+            .listStyle(.insetGrouped)
             .overlay {
                 if app.conversations.isEmpty {
                     ContentUnavailableView("Nenhuma conversa", systemImage: "bubble.left.and.bubble.right",

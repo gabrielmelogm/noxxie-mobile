@@ -34,48 +34,76 @@ struct MainTabs: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        tabs
+            .overlay(alignment: .top) { NoticeBanner() }
+            .sheet(isPresented: Binding(
+                get: { voice.showingCall && voice.inCall },
+                set: { voice.showingCall = $0 }
+            )) {
+                CallView()
+            }
+            .alert(
+                "Chamada",
+                isPresented: Binding(get: { voice.ring != nil }, set: { _ in }),
+                presenting: voice.ring
+            ) { _ in
+                Button("Entrar") { voice.acceptRing() }
+                Button("Recusar", role: .cancel) { voice.declineRing() }
+            } message: { ring in
+                Text("\(ring.caller.name) está chamando você para \(ring.channelName) em \(ring.serverName).")
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // O iOS derruba o WebSocket em segundo plano; ao voltar, atualiza.
+                if phase == .active { Task { await app.reload() } }
+            }
+    }
+
+    @ViewBuilder
+    private var tabs: some View {
         @Bindable var app = app
-        TabView(selection: $app.tab) {
-            ServersView()
-                .withCallBar()
-                .tabItem { Label("Servidores", systemImage: "square.grid.2x2") }
-                .tag(AppModel.Tab.servers)
-            ConversationsView()
-                .withCallBar()
-                .tabItem { Label("Mensagens", systemImage: "bubble.left.and.bubble.right") }
-                .badge(app.conversations.reduce(0) { $0 + app.unreadCount(channelId: $1.channel.id) })
-                .tag(AppModel.Tab.conversations)
-            FriendsView()
-                .withCallBar()
-                .tabItem { Label("Amigos", systemImage: "person.2") }
+        if #available(iOS 18, *) {
+            TabView(selection: $app.tab) {
+                Tab("Servidores", systemImage: "square.grid.2x2.fill", value: .servers) {
+                    ServersView().withCallBar()
+                }
+                Tab("Mensagens", systemImage: "bubble.left.and.bubble.right.fill", value: .conversations) {
+                    ConversationsView().withCallBar()
+                }
+                .badge(unreadMessages)
+                Tab("Amigos", systemImage: "person.2.fill", value: .friends) {
+                    FriendsView().withCallBar()
+                }
                 .badge(app.friends.incoming.count)
-                .tag(AppModel.Tab.friends)
-            ProfileView()
-                .withCallBar()
-                .tabItem { Label("Você", systemImage: "person.crop.circle") }
-                .tag(AppModel.Tab.profile)
+                Tab("Você", systemImage: "person.crop.circle.fill", value: .profile) {
+                    ProfileView().withCallBar()
+                }
+            }
+        } else {
+            TabView(selection: $app.tab) {
+                ServersView()
+                    .withCallBar()
+                    .tabItem { Label("Servidores", systemImage: "square.grid.2x2") }
+                    .tag(AppModel.Tab.servers)
+                ConversationsView()
+                    .withCallBar()
+                    .tabItem { Label("Mensagens", systemImage: "bubble.left.and.bubble.right") }
+                    .badge(unreadMessages)
+                    .tag(AppModel.Tab.conversations)
+                FriendsView()
+                    .withCallBar()
+                    .tabItem { Label("Amigos", systemImage: "person.2") }
+                    .badge(app.friends.incoming.count)
+                    .tag(AppModel.Tab.friends)
+                ProfileView()
+                    .withCallBar()
+                    .tabItem { Label("Você", systemImage: "person.crop.circle") }
+                    .tag(AppModel.Tab.profile)
+            }
         }
-        .overlay(alignment: .top) { NoticeBanner() }
-        .sheet(isPresented: Binding(
-            get: { voice.showingCall && voice.inCall },
-            set: { voice.showingCall = $0 }
-        )) {
-            CallView()
-        }
-        .alert(
-            "Chamada",
-            isPresented: Binding(get: { voice.ring != nil }, set: { _ in }),
-            presenting: voice.ring
-        ) { _ in
-            Button("Entrar") { voice.acceptRing() }
-            Button("Recusar", role: .cancel) { voice.declineRing() }
-        } message: { ring in
-            Text("\(ring.caller.name) está chamando você para \(ring.channelName) em \(ring.serverName).")
-        }
-        .onChange(of: scenePhase) { _, phase in
-            // O iOS derruba o WebSocket em segundo plano; ao voltar, atualiza.
-            if phase == .active { Task { await app.reload() } }
-        }
+    }
+
+    private var unreadMessages: Int {
+        app.conversations.reduce(0) { $0 + app.unreadCount(channelId: $1.channel.id) }
     }
 }
 
