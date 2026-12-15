@@ -14,8 +14,10 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
 - Chamadas de voz: entrar e sair das salas, microfone, som, alto-falante, quem está falando,
   quem está em cada sala, áudio em segundo plano, ser chamado para uma sala, e assistir à
   tela e à câmera que os outros compartilham (com o som da tela)
+- Notificação push quando alguém de um servidor em comum entra numa sala de voz e você não
+  está numa chamada, com o app aberto ou fechado (como no desktop)
 
-Ainda não tem: compartilhar a própria tela ou câmera, envio de arquivos, notificações push,
+Ainda não tem: compartilhar a própria tela ou câmera, envio de arquivos, push de mensagens,
 criar servidores e canais e as configurações de servidor.
 
 ## Estrutura
@@ -26,7 +28,7 @@ xtool.yml                bundle id, Info.plist e ícone
 Resources/               Info.plist e ícone (AppIcon.svg -> AppIcon.png)
 Sources/NoxxieKit/       só Foundation: modelos, REST, realtime, PKCE (testável no Linux)
 Sources/Noxxie/          app SwiftUI
-  App/                   entrada, estado global (AppModel), tema, Keychain
+  App/                   entrada, estado global (AppModel), tema, Keychain, push
   Auth/                  login pelo navegador + servidor de loopback
   Chat/                  ChatModel e tela de conversa
   Voice/                 chamadas: VoiceModel (WebRTC), Peer e as telas da chamada
@@ -50,6 +52,26 @@ tela e câmera, Opus estéreo) ficam em `NoxxieKit/VoiceProtocol.swift`, com tes
 
 O iPhone só manda o microfone (`voice.state` sempre com `screen` e `camera` falsos). O
 `UIBackgroundModes: audio` mantém a chamada e o WebSocket vivos com o app em segundo plano.
+
+### Notificações push
+
+O app fechado não tem WebSocket, então o aviso de "fulano entrou em #sala" vem pelo APNs, enviado
+pela API (`apps/api/src/push.rs` no repositório principal). A API escolhe quem recebe com as
+mesmas regras do desktop: quem vê a sala, menos quem entrou, quem está numa chamada, em "não
+perturbe" ou com o canal silenciado. O app:
+
+- pede a permissão e o token ao entrar na conta e o registra em `PUT /push/devices`, a cada
+  abertura (`PushNotifications`); o token fica ligado à sessão, então sair da conta para os avisos;
+- descobre se o token é do sandbox ou de produção pelo `aps-environment` do
+  `embedded.mobileprovision`;
+- mostra o aviso também com o app aberto, menos durante uma chamada; tocar nele abre o servidor;
+- tem a opção **Você > Notificações > Entradas em salas de voz**, que remove o aparelho da API.
+
+Requisitos: o entitlement `aps-environment` (`Resources/Noxxie.entitlements`, ligado no
+`xtool.yml`) só é aceito com uma conta do **Apple Developer Program**; com Apple ID gratuito a
+Apple não libera push e a assinatura falha (tire a linha `entitlementsPath` do `xtool.yml` para
+voltar a instalar sem push). A API precisa de `APNS_KEY_ID`, `APNS_TEAM_ID` e `APNS_KEY` (a chave
+`.p8` de developer.apple.com > Keys, com "Apple Push Notifications service").
 
 ### Login
 

@@ -30,6 +30,12 @@ final class AppModel {
     var discordLoginEnabled = false
     /// Canal aberto na tela: não conta como não lido.
     var activeChannel: String?
+    /// Aba escolhida.
+    var tab: Tab = .servers
+    /// Servidor a abrir na aba de servidores (toque numa notificação).
+    var openingServer: Server?
+
+    enum Tab: Hashable { case servers, conversations, friends, profile }
 
     let api = APIClient()
     let realtime: RealtimeClient
@@ -42,6 +48,7 @@ final class AppModel {
     init() {
         realtime = RealtimeClient(url: api.realtimeURL)
         voice.attach(self)
+        PushNotifications.shared.attach(self)
         listeners.append(Task { [weak self] in
             guard let events = self?.realtime.events else { return }
             for await event in events { self?.handle(event) }
@@ -69,6 +76,7 @@ final class AppModel {
             me = try await api.me()
             phase = .signedIn
             await realtime.start(token: token)
+            await PushNotifications.shared.enable()
             await reload()
         } catch APIError.unauthorized {
             await endSession()
@@ -91,6 +99,7 @@ final class AppModel {
             me = session.user
             phase = .signedIn
             await realtime.start(token: session.token)
+            await PushNotifications.shared.enable()
             await reload()
         } catch is CancellationError {
             // A pessoa fechou o navegador.
@@ -137,6 +146,17 @@ final class AppModel {
     func loadChannels(serverId: String) async {
         if let value = await attempt({ try await self.api.channels(serverId: serverId) }) {
             channels[serverId] = value
+        }
+    }
+
+    /// Mostra o servidor na aba de servidores; sem a lista ainda, espera o `reload`.
+    func openServer(id: String) {
+        tab = .servers
+        Task {
+            if !servers.contains(where: { $0.id == id }) { await reload() }
+            guard let server = servers.first(where: { $0.id == id }) else { return }
+            openingServer = server
+            await loadChannels(serverId: id)
         }
     }
 

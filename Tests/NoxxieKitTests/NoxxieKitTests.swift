@@ -122,3 +122,44 @@ import Testing
         #expect(try RealtimeCommand.setPresence(.idle).encoded() == #"{"status":"idle","type":"presence.set"}"#)
     }
 }
+
+@Suite struct PushTests {
+    /// Trecho de um `embedded.mobileprovision`: o plist fica entre bytes do CMS.
+    private func profile(_ environment: String?) -> Data {
+        var plist = "<?xml version=\"1.0\"?><plist><dict><key>Entitlements</key><dict>"
+        if let environment {
+            plist += "<key>aps-environment</key>\n\t\t<string>\(environment)</string>"
+        }
+        plist += "<key>application-identifier</key><string>T.dev.noxxie.ios</string></dict></dict></plist>"
+        return Data([0x30, 0x82, 0xff, 0x00]) + Data(plist.utf8) + Data([0xa0, 0x00])
+    }
+
+    @Test func readsTheAPNsEnvironmentFromTheProfile() {
+        #expect(PushEnvironment.from(provisioningProfile: profile("development")) == .sandbox)
+        #expect(PushEnvironment.from(provisioningProfile: profile("production")) == .production)
+        // Sem a chave, ou sem perfil (App Store): produção.
+        #expect(PushEnvironment.from(provisioningProfile: profile(nil)) == .production)
+        #expect(PushEnvironment.from(provisioningProfile: nil) == .production)
+    }
+
+    @Test func encodesTheDeviceTokenInHex() {
+        #expect(PushToken.hex(Data([0x00, 0x0f, 0xab, 0xff])) == "000fabff")
+        #expect(PushToken.hex(Data(repeating: 1, count: 32)).count == 64)
+    }
+
+    @Test func readsTheVoiceArrivalFromThePush() {
+        let push = VoiceArrivalPush(userInfo: [
+            "aps": ["alert": ["title": "Ana entrou em #sala"]],
+            "type": "voice.member.joined", "serverId": "s1", "channelId": "c1",
+        ])
+        #expect(push?.serverId == "s1")
+        #expect(push?.channelId == "c1")
+        #expect(VoiceArrivalPush(userInfo: ["type": "message.created", "serverId": "s1", "channelId": "c1"]) == nil)
+        #expect(VoiceArrivalPush(userInfo: ["type": "voice.member.joined"]) == nil)
+    }
+
+    @Test func environmentEncodesAsTheAPIExpects() throws {
+        let data = try NoxxieJSON.encoder().encode(["environment": PushEnvironment.sandbox])
+        #expect(String(decoding: data, as: UTF8.self) == #"{"environment":"sandbox"}"#)
+    }
+}
