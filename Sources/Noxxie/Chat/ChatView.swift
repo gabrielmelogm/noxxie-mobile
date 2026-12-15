@@ -11,57 +11,82 @@ struct ChatView: View {
     @State private var editing: Message?
     @State private var editText = ""
     @State private var confirmDelete: Message?
-    @State private var showingGifPicker = false
+    @State private var showingMedia = false
+    @State private var chatHeight: CGFloat = 520
+    @State private var composerHeight: CGFloat = 60
+    @State private var actionMessage: Message?
+    @State private var pendingAction: (MessageAction, String)?
     @FocusState private var composerFocused: Bool
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if chat.loaded && chat.hasMore {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .onAppear { loadOlder(proxy) }
-                    } else if chat.loaded {
-                        ChannelStart(title: displayTitle, isDM: chat.channel.type == .dm)
+            VStack(spacing: 0) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if chat.loaded && chat.hasMore {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                                .onAppear { loadOlder(proxy) }
+                        } else if chat.loaded {
+                            ChannelStart(title: displayTitle, isDM: chat.channel.type == .dm)
+                        }
+                        ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, message in
+                            MessageRow(
+                                message: message,
+                                grouped: index > 0 && continues(chat.messages[index - 1], message),
+                                chat: chat,
+                                onActions: {
+                                    dismissInput()
+                                    actionMessage = message
+                                }
+                            )
+                            .id(message.id)
+                        }
+                        ForEach(chat.pending) { item in
+                            PendingRow(item: item, chat: chat)
+                                .id(item.id)
+                        }
+                        Color.clear.frame(height: 4).id(Self.bottom)
                     }
-                    ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, message in
-                        MessageRow(
-                            message: message,
-                            grouped: index > 0 && continues(chat.messages[index - 1], message),
-                            chat: chat,
-                            onEdit: { editText = $0.content; editing = $0 },
-                            onDelete: { confirmDelete = $0 },
-                            onReply: { chat.replyingTo = $0; composerFocused = true }
-                        )
-                        .id(message.id)
-                    }
-                    ForEach(chat.pending) { item in
-                        PendingRow(item: item, chat: chat)
-                            .id(item.id)
-                    }
-                    Color.clear.frame(height: 4).id(Self.bottom)
                 }
-            }
-            .defaultScrollAnchor(.bottom)
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: chat.messages.last?.id) { scrollToBottom(proxy) }
-            .onChange(of: chat.pending.count) { scrollToBottom(proxy) }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+                .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.never)
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture().onEnded { dismissInput() })
+                .onChange(of: chat.messages.last?.id) { scrollToBottom(proxy) }
+                .onChange(of: chat.pending.count) { scrollToBottom(proxy) }
+
                 VStack(spacing: 0) {
                     TypingIndicator(typists: chat.typists)
-                    Composer(chat: chat, draft: $draft, focused: $composerFocused) {
-                        composerFocused = false
-                        showingGifPicker = true
+                    Composer(chat: chat, draft: $draft, focused: $composerFocused, showingMedia: mediaVisible) {
+                        toggleMedia()
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { composerHeight = $0 }
+
+                if mediaVisible {
+                    ComposerMediaDrawer(availableHeight: max(0, chatHeight - composerHeight)) { emoji in
+                        draft.append(emoji)
+                    } onGif: { gif in
+                        showingMedia = false
+                        chat.sendGif(gif)
                     }
                 }
             }
         }
-        .overlay { if !chat.loaded { ProgressView() } }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { chatHeight = $0 }
+        .onChange(of: composerFocused) { _, focused in
+            if focused { showingMedia = false }
+        }
+        .onChange(of: chat.channel.readOnly) { _, readOnly in
+            if readOnly == true { showingMedia = false }
+        }
+        .overlay { if !chat.loaded { ProgressView().allowsHitTesting(false) } }
         .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
         .navigationTitle(displayTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(mediaVisible ? .hidden : .automatic, for: .tabBar)
         .task { await chat.loadInitial() }
         .onAppear {
             app.activeChannel = chat.channel.id
@@ -78,15 +103,59 @@ struct ChatView: View {
         .confirmationDialog("Apagar esta mensagem?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
             Button("Apagar", role: .destructive) { if let confirmDelete { chat.delete(confirmDelete) } }
         }
-        .sheet(isPresented: $showingGifPicker) {
-            GifPicker(onPick: chat.sendGif)
+        .sheet(item: $actionMessage, onDismiss: performMessageAction) { selected in
+            if let message = chat.messages.first(where: { $0.id == selected.id }) {
+                MessageActionsDrawer(message: message, me: app.me?.id, canReply: chat.channel.readOnly != true) { action in
+                    pendingAction = (action, message.id)
+                    actionMessage = nil
+                }
+            } else {
+                Color.clear.task { actionMessage = nil }
+            }
         }
     }
 
     private static let bottom = "bottom"
 
+    private var mediaVisible: Bool { showingMedia && chat.channel.readOnly != true }
+
+    private func dismissInput() {
+        composerFocused = false
+        showingMedia = false
+    }
+
+    private func toggleMedia() {
+        if showingMedia {
+            showingMedia = false
+            composerFocused = true
+        } else {
+            composerFocused = false
+            showingMedia = true
+        }
+    }
+
     private var displayTitle: String {
         title ?? (chat.channel.type == .dm ? chat.channel.name : "#\(chat.channel.name)")
+    }
+
+    private func performMessageAction() {
+        guard let (action, id) = pendingAction else { return }
+        pendingAction = nil
+        guard let message = chat.messages.first(where: { $0.id == id }) else { return }
+        switch action {
+        case .react(let emoji):
+            chat.toggleReaction(emoji, on: message)
+        case .reply:
+            chat.replyingTo = message
+            composerFocused = true
+        case .copy:
+            UIPasteboard.general.string = message.displayContent
+        case .edit:
+            editText = message.content
+            editing = message
+        case .delete:
+            confirmDelete = message
+        }
     }
 
     /// Mesma pessoa, menos de 5 minutos depois e sem resposta: sem cabeçalho.
@@ -131,13 +200,7 @@ struct MessageRow: View {
     let message: Message
     let grouped: Bool
     let chat: ChatModel
-    let onEdit: (Message) -> Void
-    let onDelete: (Message) -> Void
-    let onReply: (Message) -> Void
-
-    private static let quickReactions = ["👍", "❤️", "😂", "😮", "😢", "🔥"]
-
-    private var mine: Bool { message.author.id == app.me?.id }
+    let onActions: () -> Void
 
     var body: some View {
         if message.kind != nil {
@@ -153,7 +216,8 @@ struct MessageRow: View {
                 .padding(.bottom, 2)
                 .background(mentionsMe ? Theme.brandSoft.opacity(0.5) : .clear)
                 .contentShape(Rectangle())
-                .contextMenu { menu }
+                .onLongPressGesture(perform: onActions)
+                .accessibilityAction(named: Text("Ações da mensagem"), onActions)
         }
     }
 
@@ -174,20 +238,21 @@ struct MessageRow: View {
                     ReplyLine(reply: reply)
                 }
                 if !grouped {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(message.author.name).font(.subheadline.bold())
-                        if message.discordId != nil {
-                            Text("Discord").font(.caption2).foregroundStyle(Theme.muted)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            authorName
+                            timestamp
                         }
-                        Text(message.createdAt, format: .dateTime.day().month().hour().minute())
-                            .font(.caption)
-                            .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 2) {
+                            authorName
+                            timestamp
+                        }
                     }
                 }
                 if !message.content.isEmpty {
                     (Text(Linkify.attributed(message.displayContent))
                         + Text(message.editedAt != nil ? "  (editada)" : "").font(.caption2).foregroundColor(Theme.muted))
-                        .textSelection(.enabled)
                 }
                 ForEach(message.attachments ?? []) { attachment in
                     AttachmentView(attachment: attachment)
@@ -200,24 +265,19 @@ struct MessageRow: View {
         }
     }
 
-    @ViewBuilder private var menu: some View {
-        if chat.channel.readOnly != true {
-            Button { onReply(message) } label: { Label("Responder", systemImage: "arrowshape.turn.up.left") }
-            Menu {
-                ForEach(Self.quickReactions, id: \.self) { emoji in
-                    Button(emoji) { chat.toggleReaction(emoji, on: message) }
-                }
-            } label: {
-                Label("Reagir", systemImage: "face.smiling")
+    private var authorName: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(message.author.name).font(.subheadline.bold())
+            if message.discordId != nil {
+                Text("Discord").font(.caption2).foregroundStyle(Theme.muted)
             }
         }
-        if !message.content.isEmpty {
-            Button { UIPasteboard.general.string = message.displayContent } label: { Label("Copiar texto", systemImage: "doc.on.doc") }
-        }
-        if mine && message.discordId == nil {
-            Button { onEdit(message) } label: { Label("Editar", systemImage: "pencil") }
-            Button(role: .destructive) { onDelete(message) } label: { Label("Apagar", systemImage: "trash") }
-        }
+    }
+
+    private var timestamp: some View {
+        Text(message.createdAt, format: .dateTime.day().month().hour().minute())
+            .font(.caption)
+            .foregroundStyle(Theme.muted)
     }
 }
 
@@ -372,7 +432,8 @@ private struct Composer: View {
     @Bindable var chat: ChatModel
     @Binding var draft: String
     var focused: FocusState<Bool>.Binding
-    let openGifs: () -> Void
+    let showingMedia: Bool
+    let toggleMedia: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -395,25 +456,30 @@ private struct Composer: View {
                     .padding()
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
-                    Button(action: openGifs) {
-                        Text("GIF")
-                            .font(.caption.bold())
-                            .frame(minWidth: 44, minHeight: 36)
-                            .background(Theme.raised, in: .rect(cornerRadius: 10))
+                    HStack(alignment: .bottom, spacing: 0) {
+                        TextField(placeholder, text: $draft, axis: .vertical)
+                            .lineLimit(1...5)
+                            .focused(focused)
+                            .padding(.leading, 12)
+                            .padding(.vertical, 8)
+                            .frame(minHeight: 44)
+                            .onChange(of: draft) { _, text in if !text.isEmpty { chat.userIsTyping() } }
+                        Button(action: toggleMedia) {
+                            Image(systemName: showingMedia ? "keyboard" : "face.smiling")
+                                .font(.system(size: 21))
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showingMedia ? "Voltar ao teclado" : "Abrir emojis e GIFs")
                     }
-                    .accessibilityLabel("Buscar e enviar GIFs")
-                    TextField(placeholder, text: $draft, axis: .vertical)
-                        .lineLimit(1...5)
-                        .focused(focused)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 18).fill(Theme.raised))
-                        .onChange(of: draft) { _, text in if !text.isEmpty { chat.userIsTyping() } }
+                    .background(Theme.raised, in: .rect(cornerRadius: 18))
                     Button {
                         chat.send(draft)
                         draft = ""
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.system(size: 32))
+                            .frame(width: 44, height: 44)
                     }
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityLabel("Enviar")
