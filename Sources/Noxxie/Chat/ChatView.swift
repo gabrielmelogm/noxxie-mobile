@@ -11,6 +11,7 @@ struct ChatView: View {
     @State private var editing: Message?
     @State private var editText = ""
     @State private var confirmDelete: Message?
+    @State private var showingGifPicker = false
     @FocusState private var composerFocused: Bool
 
     var body: some View {
@@ -50,7 +51,10 @@ struct ChatView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     TypingIndicator(typists: chat.typists)
-                    Composer(chat: chat, draft: $draft, focused: $composerFocused)
+                    Composer(chat: chat, draft: $draft, focused: $composerFocused) {
+                        composerFocused = false
+                        showingGifPicker = true
+                    }
                 }
             }
         }
@@ -73,6 +77,9 @@ struct ChatView: View {
         }
         .confirmationDialog("Apagar esta mensagem?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
             Button("Apagar", role: .destructive) { if let confirmDelete { chat.delete(confirmDelete) } }
+        }
+        .sheet(isPresented: $showingGifPicker) {
+            GifPicker(onPick: chat.sendGif)
         }
     }
 
@@ -267,6 +274,9 @@ struct AttachmentView: View {
             Label("Anexo indisponível", systemImage: "exclamationmark.triangle")
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
+        } else if attachment.provider == "klipy" {
+            GifPlayback(url: attachment.url, still: attachment.still, title: attachment.filename,
+                        width: attachment.width, height: attachment.height)
         } else if attachment.isImage, let url = app.api.mediaURL(attachment.url) {
             AsyncImage(url: url) { image in
                 image.resizable().scaledToFit()
@@ -307,7 +317,17 @@ private struct PendingRow: View {
         HStack(alignment: .top, spacing: 10) {
             Color.clear.frame(width: 36, height: 1)
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.content).foregroundStyle(item.failed ? .red : Theme.muted)
+                if let gif = item.gif {
+                    GifArtwork(path: gif.still ?? gif.url, fallback: gif.url)
+                        .aspectRatio(4 / 3, contentMode: .fit)
+                        .frame(maxWidth: 96)
+                        .clipShape(.rect(cornerRadius: 8))
+                        .accessibilityHidden(true)
+                    Label(gif.title.isEmpty ? "GIF" : gif.title, systemImage: "photo")
+                        .foregroundStyle(item.failed ? .red : Theme.muted)
+                } else {
+                    Text(item.content).foregroundStyle(item.failed ? .red : Theme.muted)
+                }
                 if item.failed {
                     HStack {
                         Button("Tentar de novo") { chat.retry(item) }
@@ -352,6 +372,7 @@ private struct Composer: View {
     @Bindable var chat: ChatModel
     @Binding var draft: String
     var focused: FocusState<Bool>.Binding
+    let openGifs: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -374,6 +395,13 @@ private struct Composer: View {
                     .padding()
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
+                    Button(action: openGifs) {
+                        Text("GIF")
+                            .font(.caption.bold())
+                            .frame(minWidth: 44, minHeight: 36)
+                            .background(Theme.raised, in: .rect(cornerRadius: 10))
+                    }
+                    .accessibilityLabel("Buscar e enviar GIFs")
                     TextField(placeholder, text: $draft, axis: .vertical)
                         .lineLimit(1...5)
                         .focused(focused)

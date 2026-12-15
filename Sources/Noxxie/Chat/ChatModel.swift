@@ -12,6 +12,7 @@ final class ChatModel {
         let clientId: String
         let content: String
         let replyTo: String?
+        let gif: GifChoice?
         var failed = false
         var id: String { clientId }
     }
@@ -80,7 +81,16 @@ final class ChatModel {
     func send(_ text: String) {
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty else { return }
-        let item = Pending(clientId: UUID().uuidString.lowercased(), content: String(content.prefix(4000)), replyTo: replyingTo?.id)
+        enqueue(content: String(content.prefix(4000)))
+    }
+
+    func sendGif(_ gif: GifChoice) {
+        enqueue(content: "", gif: gif)
+    }
+
+    private func enqueue(content: String, gif: GifChoice? = nil) {
+        guard channel.readOnly != true else { return }
+        let item = Pending(clientId: UUID().uuidString.lowercased(), content: content, replyTo: replyingTo?.id, gif: gif)
         replyingTo = nil
         pending.append(item)
         deliver(item)
@@ -101,7 +111,7 @@ final class ChatModel {
         let channelId = channel.id
         Task {
             // O `clientId` torna o reenvio seguro: a API devolve a mesma mensagem.
-            let body = SendMessageBody(clientId: item.clientId, content: item.content, replyTo: item.replyTo)
+            let body = SendMessageBody(clientId: item.clientId, content: item.content, replyTo: item.replyTo, gif: item.gif)
             if let message = await app.attempt({ try await app.api.sendMessage(channelId: channelId, body) }) {
                 receive(message)
             } else if let index = pending.firstIndex(where: { $0.clientId == item.clientId }) {
