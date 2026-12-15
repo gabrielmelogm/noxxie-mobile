@@ -68,6 +68,8 @@ public actor APIClient {
     private let session: URLSession
     private let decoder = NoxxieJSON.decoder()
     private let encoder = NoxxieJSON.encoder()
+    private let gifCacheClock = ContinuousClock()
+    private var trendingGifs: (page: GifPage, expires: ContinuousClock.Instant)?
 
     public init(baseURL: URL = APIClient.production, token: String? = nil) {
         self.baseURL = baseURL
@@ -77,7 +79,10 @@ public actor APIClient {
         self.session = URLSession(configuration: config)
     }
 
-    public func setToken(_ token: String?) { self.token = token }
+    public func setToken(_ token: String?) {
+        if self.token != token { trendingGifs = nil }
+        self.token = token
+    }
 
     /// URL do WebSocket: `wss://…/api/realtime`.
     public nonisolated var realtimeURL: URL {
@@ -153,6 +158,22 @@ public actor APIClient {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let before { query.append(URLQueryItem(name: "before", value: before)) }
         return try await send("GET", "/channels/\(channelId)/messages", query: query)
+    }
+
+    public func gifs(search: String = "", page: Int = 1) async throws -> GifPage {
+        let trending = search.isEmpty && page == 1
+        if trending, let trendingGifs, gifCacheClock.now < trendingGifs.expires {
+            return trendingGifs.page
+        }
+        var query = [URLQueryItem(name: "page", value: String(page))]
+        if !search.isEmpty { query.append(URLQueryItem(name: "q", value: search)) }
+        let requestToken = token
+        let result: GifPage = try await send("GET", "/gifs", query: query)
+        try Task.checkCancellation()
+        if trending && token == requestToken {
+            trendingGifs = (result, gifCacheClock.now.advanced(by: .seconds(300)))
+        }
+        return result
     }
 
     public func sendMessage(channelId: String, _ body: SendMessageBody) async throws -> Message {
@@ -232,7 +253,11 @@ public actor APIClient {
 
     private func perform<Body: Encodable>(_ method: String, _ path: String, query: [URLQueryItem], body: Body?, authenticated: Bool) async throws -> Data {
         var components = URLComponents(string: baseURL.absoluteString + path)!
-        if !query.isEmpty { components.queryItems = query }
+        if !query.isEmpty {
+            components.queryItems = query
+            // A API lê a query como formulário: "+" precisa chegar como %2B.
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")

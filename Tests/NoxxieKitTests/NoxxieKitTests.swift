@@ -74,6 +74,28 @@ import Testing
         #expect(channels[1].mute != nil)
     }
 
+    @Test func encodesTheSelectedGifAsAnAttachment() throws {
+        let json = """
+        {"page":2,"hasNext":true,"results":[{"id":"7","slug":"gato","title":"Gato",
+         "url":"https://static.klipy.com/gato.webp","thumbnail":"https://static.klipy.com/gato-sm.webp",
+         "still":"https://static.klipy.com/gato.jpg","width":320,"height":240}]}
+        """
+        let page = try decoder.decode(GifPage.self, from: Data(json.utf8))
+        let gif = try #require(page.results.first)
+        #expect(page.page == 2)
+        #expect(page.hasNext)
+        #expect(gif.id == "7")
+
+        let body = SendMessageBody(clientId: "client-id", content: "", replyTo: "42", gif: gif.choice)
+        let encoder = NoxxieJSON.encoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let encoded = String(decoding: try encoder.encode(body), as: UTF8.self)
+        #expect(encoded == #"{"clientId":"client-id","content":"","gif":{"height":240,"slug":"gato","still":"https://static.klipy.com/gato.jpg","title":"Gato","url":"https://static.klipy.com/gato.webp","width":320},"replyTo":"42"}"#)
+
+        let text = SendMessageBody(clientId: "client-id", content: "Oi")
+        #expect(String(decoding: try encoder.encode(text), as: UTF8.self) == #"{"clientId":"client-id","content":"Oi"}"#)
+    }
+
     @Test func decodesFriends() throws {
         let json = #"{"friends":[{"user":{"id":"u1","name":"Caio"},"status":"dnd","since":"2026-01-01T00:00:00Z"}],"incoming":[{"user":{"id":"u2","name":"Duda"},"createdAt":"2026-01-02T00:00:00Z"}],"outgoing":[]}"#
         let list = try decoder.decode(FriendList.self, from: Data(json.utf8))

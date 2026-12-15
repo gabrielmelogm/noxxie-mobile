@@ -166,12 +166,14 @@ public struct SendMessageBody: Codable, Sendable {
     public var content: String
     public var replyTo: String?
     public var files: [String]?
+    public var gif: GifChoice?
 
-    public init(clientId: String = UUID().uuidString.lowercased(), content: String, replyTo: String? = nil, files: [String]? = nil) {
+    public init(clientId: String = UUID().uuidString.lowercased(), content: String, replyTo: String? = nil, files: [String]? = nil, gif: GifChoice? = nil) {
         self.clientId = clientId
         self.content = content
         self.replyTo = replyTo
         self.files = files
+        self.gif = gif
     }
 }
 
