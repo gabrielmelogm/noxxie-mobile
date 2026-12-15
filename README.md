@@ -54,7 +54,7 @@ Já configurado nesta máquina:
 |---|---|
 | Swift 6.4.3 (swiftly) | `~/.local/share/swiftly`, carregado pelo `~/.zshrc` |
 | xtool 1.24.0 | `~/.local/bin/xtool` -> AppImage extraído em `~/.local/share/xtool` (sem FUSE 2) |
-| usbmuxd, libimobiledevice | pacotes do Arch; o udev sobe o usbmuxd ao conectar o iPhone |
+| usbmuxd, libimobiledevice, zip | pacotes do Arch; o udev sobe o usbmuxd ao conectar o iPhone |
 
 ### Preparar e rodar
 

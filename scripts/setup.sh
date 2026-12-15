@@ -24,6 +24,8 @@ step "Swift e xtool"
 # shellcheck disable=SC1091
 . "$HOME/.local/share/swiftly/env.sh"
 command -v xtool >/dev/null || fail "xtool não está no PATH (~/.local/bin/xtool)"
+# O xtool empacota o app com `zip` antes de instalar no iPhone.
+command -v zip >/dev/null || fail "falta o zip: sudo pacman -S zip"
 ./scripts/fix-swift-arch.sh
 swift --version 2>/dev/null | head -1
 xtool --version
