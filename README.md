@@ -11,8 +11,11 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
   menções, links, imagens e anexos, indicador de digitação
 - Mensagens diretas e amigos (aceitar, recusar, abrir conversa, status)
 - Status (disponível, ausente, não perturbe) e logout
+- Chamadas de voz: entrar e sair das salas, microfone, som, alto-falante, quem está falando,
+  quem está em cada sala, áudio em segundo plano, ser chamado para uma sala, e assistir à
+  tela e à câmera que os outros compartilham (com o som da tela)
 
-Ainda não tem: chamadas de voz, compartilhamento de tela, envio de arquivos, notificações push,
+Ainda não tem: compartilhar a própria tela ou câmera, envio de arquivos, notificações push,
 criar servidores e canais e as configurações de servidor.
 
 ## Estrutura
@@ -26,6 +29,7 @@ Sources/Noxxie/          app SwiftUI
   App/                   entrada, estado global (AppModel), tema, Keychain
   Auth/                  login pelo navegador + servidor de loopback
   Chat/                  ChatModel e tela de conversa
+  Voice/                 chamadas: VoiceModel (WebRTC), Peer e as telas da chamada
   Views/                 servidores, DMs, amigos, perfil
 Tests/NoxxieKitTests/    testes do NoxxieKit
 scripts/                 test.sh e fix-swift-arch.sh
@@ -34,6 +38,18 @@ scripts/                 test.sh e fix-swift-arch.sh
 O app conversa com `https://api.noxxie.io/api` (REST, `Authorization: Bearer`) e com
 `wss://api.noxxie.io/api/realtime` (autenticação no primeiro frame, `resume` depois de deploy,
 reconexão rápida no código 1012). Os tipos espelham `packages/shared/src/index.ts`.
+
+### Chamadas
+
+As chamadas usam o WebRTC nativo (pacote [stasel/WebRTC](https://github.com/stasel/WebRTC),
+um xcframework que o xtool embute em `Noxxie.app/Frameworks`). É a mesma malha P2P do
+desktop: a API só repassa a sinalização (`voice.signal`) e diz quem está na sala, e o STUN/TURN
+vem de `GET /voice/config`. As regras de negociação que precisam bater com o desktop e com o
+motor nativo do Linux (quem faz a primeira oferta, quem cede numa colisão, nome dos streams de
+tela e câmera, Opus estéreo) ficam em `NoxxieKit/VoiceProtocol.swift`, com testes.
+
+O iPhone só manda o microfone (`voice.state` sempre com `screen` e `camera` falsos). O
+`UIBackgroundModes: audio` mantém a chamada e o WebSocket vivos com o app em segundo plano.
 
 ### Login
 

@@ -86,6 +86,13 @@ public struct Channel: Codable, Hashable, Identifiable, Sendable {
         case id, serverId, name, type, source, readOnly, mute
         case isPrivate = "private"
     }
+
+    public init(id: String, serverId: String?, name: String, type: ChannelKind) {
+        self.id = id
+        self.serverId = serverId
+        self.name = name
+        self.type = type
+    }
 }
 
 public struct Attachment: Codable, Hashable, Identifiable, Sendable {
@@ -274,5 +281,115 @@ public enum Mentions {
         }
         out += rest
         return out
+    }
+}
+
+// MARK: - Chamadas de voz
+
+/// Quem está numa sala de voz (`VoiceParticipant` em packages/shared).
+public struct VoiceParticipant: Codable, Hashable, Identifiable, Sendable {
+    public var peerId: String
+    public var user: User
+    /// Microfone desligado, pela pessoa ou pela moderação (`serverMuted`).
+    public var muted: Bool
+    /// Silenciado pela moderação: o app descarta a voz dessa pessoa.
+    public var serverMuted: Bool?
+    public var deafened: Bool
+    public var screen: Bool
+    public var camera: Bool?
+    public var screenAudio: Bool?
+
+    public var id: String { peerId }
+
+    public init(peerId: String, user: User, muted: Bool = false, serverMuted: Bool? = nil, deafened: Bool = false,
+                screen: Bool = false, camera: Bool? = nil, screenAudio: Bool? = nil) {
+        self.peerId = peerId
+        self.user = user
+        self.muted = muted
+        self.serverMuted = serverMuted
+        self.deafened = deafened
+        self.screen = screen
+        self.camera = camera
+        self.screenAudio = screenAudio
+    }
+}
+
+/// Servidor STUN/TURN de `GET /voice/config`. `urls` vem como texto ou lista.
+public struct IceServer: Codable, Hashable, Sendable {
+    public var urls: [String]
+    public var username: String?
+    public var credential: String?
+
+    public init(urls: [String], username: String? = nil, credential: String? = nil) {
+        self.urls = urls
+        self.username = username
+        self.credential = credential
+    }
+
+    enum CodingKeys: String, CodingKey { case urls, username, credential }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let list = try? c.decode([String].self, forKey: .urls) {
+            urls = list
+        } else {
+            urls = [try c.decode(String.self, forKey: .urls)]
+        }
+        username = try c.decodeIfPresent(String.self, forKey: .username)
+        credential = try c.decodeIfPresent(String.self, forKey: .credential)
+    }
+}
+
+public struct IceConfig: Codable, Sendable {
+    public var iceServers: [IceServer]
+}
+
+/// O que um stream de vídeo de outra pessoa carrega.
+public enum VideoSource: String, Codable, Hashable, Sendable {
+    case screen, camera
+}
+
+/// Sinalização WebRTC entre duas pessoas da chamada, repassada pela API
+/// (`SignalPayload` em packages/shared).
+public struct SignalPayload: Codable, Hashable, Sendable {
+    public struct Description: Codable, Hashable, Sendable {
+        /// `offer`, `answer`, `pranswer` ou `rollback`.
+        public var type: String
+        public var sdp: String?
+        public init(type: String, sdp: String?) {
+            self.type = type
+            self.sdp = sdp
+        }
+    }
+
+    public struct Candidate: Codable, Hashable, Sendable {
+        public var candidate: String
+        public var sdpMid: String?
+        public var sdpMLineIndex: Int?
+        public var usernameFragment: String?
+        public init(candidate: String, sdpMid: String?, sdpMLineIndex: Int?, usernameFragment: String? = nil) {
+            self.candidate = candidate
+            self.sdpMid = sdpMid
+            self.sdpMLineIndex = sdpMLineIndex
+            self.usernameFragment = usernameFragment
+        }
+    }
+
+    public var description: Description?
+    public var candidate: Candidate?
+    /// Nome dos streams de vídeo de quem manda a descrição.
+    public var streams: [String: VideoSource]?
+    /// De quem recebe para quem compartilha a tela: parar (`true`) ou voltar a mandar.
+    public var screenPaused: Bool?
+    /// Idem, só o áudio da tela.
+    public var screenAudioPaused: Bool?
+
+    public init(description: Description? = nil, candidate: Candidate? = nil, streams: [String: VideoSource]? = nil,
+                screenPaused: Bool? = nil, screenAudioPaused: Bool? = nil) {
+        self.description = description
+        self.candidate = candidate
+        self.streams = streams
+        self.screenPaused = screenPaused
+        self.screenAudioPaused = screenAudioPaused
     }
 }

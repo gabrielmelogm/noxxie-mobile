@@ -8,6 +8,7 @@ struct NoxxieApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
+                .environment(app.voice)
                 .tint(Theme.brand)
                 .preferredColorScheme(.dark)
         }

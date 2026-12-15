@@ -30,20 +30,42 @@ struct RootView: View {
 
 struct MainTabs: View {
     @Environment(AppModel.self) private var app
+    @Environment(VoiceModel.self) private var voice
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView {
             ServersView()
+                .withCallBar()
                 .tabItem { Label("Servidores", systemImage: "square.grid.2x2") }
             ConversationsView()
+                .withCallBar()
                 .tabItem { Label("Mensagens", systemImage: "bubble.left.and.bubble.right") }
                 .badge(app.conversations.reduce(0) { $0 + app.unreadCount(channelId: $1.channel.id) })
             FriendsView()
+                .withCallBar()
                 .tabItem { Label("Amigos", systemImage: "person.2") }
                 .badge(app.friends.incoming.count)
             ProfileView()
+                .withCallBar()
                 .tabItem { Label("Você", systemImage: "person.crop.circle") }
+        }
+        .overlay(alignment: .top) { NoticeBanner() }
+        .sheet(isPresented: Binding(
+            get: { voice.showingCall && voice.inCall },
+            set: { voice.showingCall = $0 }
+        )) {
+            CallView()
+        }
+        .alert(
+            "Chamada",
+            isPresented: Binding(get: { voice.ring != nil }, set: { _ in }),
+            presenting: voice.ring
+        ) { _ in
+            Button("Entrar") { voice.acceptRing() }
+            Button("Recusar", role: .cancel) { voice.declineRing() }
+        } message: { ring in
+            Text("\(ring.caller.name) está chamando você para \(ring.channelName) em \(ring.serverName).")
         }
         .onChange(of: scenePhase) { _, phase in
             // O iOS derruba o WebSocket em segundo plano; ao voltar, atualiza.
@@ -66,6 +88,13 @@ struct OfflineView: View {
                 .buttonStyle(.borderedProminent)
                 .foregroundStyle(Theme.onBrand)
         }
+    }
+}
+
+extension View {
+    /// A barra da chamada em andamento, acima das abas.
+    func withCallBar() -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) { CallBar() }
     }
 }
 

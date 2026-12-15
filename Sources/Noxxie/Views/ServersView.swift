@@ -68,15 +68,10 @@ struct ChannelsView: View {
                 }
             }
             if !voice.isEmpty {
-                Section {
+                Section("Canais de voz") {
                     ForEach(voice) { channel in
-                        Label(channel.name, systemImage: "speaker.wave.2")
-                            .foregroundStyle(Theme.muted)
+                        VoiceChannelRow(channel: channel)
                     }
-                } header: {
-                    Text("Canais de voz")
-                } footer: {
-                    Text("Chamadas de voz e compartilhamento de tela ainda não chegaram ao iPhone.")
                 }
             }
         }
@@ -90,6 +85,50 @@ struct ChannelsView: View {
             await app.loadChannels(serverId: server.id)
         }
         .refreshable { await app.loadChannels(serverId: server.id) }
+    }
+}
+
+/// Canal de voz: toque para entrar; mostra quem está dentro.
+struct VoiceChannelRow: View {
+    @Environment(VoiceModel.self) private var call
+    let channel: Channel
+
+    var body: some View {
+        let people = call.rooms[channel.id] ?? []
+        let here = call.channel?.id == channel.id
+        Button {
+            Task { await call.join(channel) }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: channel.isPrivate == true ? "lock" : "speaker.wave.2")
+                        .foregroundStyle(here ? Theme.brand : Theme.muted)
+                    Text(channel.name)
+                    Spacer()
+                    if here {
+                        Text("Na chamada").font(.caption).foregroundStyle(Theme.brand)
+                    }
+                }
+                ForEach(people) { person in
+                    HStack(spacing: 8) {
+                        AvatarView(user: person.user, size: 22)
+                        Text(person.user.name).font(.subheadline).foregroundStyle(Theme.muted)
+                        Spacer()
+                        Group {
+                            if person.muted { Image(systemName: "mic.slash.fill") }
+                            if person.deafened { Image(systemName: "speaker.slash.fill") }
+                            if person.screen { Image(systemName: "display") }
+                            if person.camera == true { Image(systemName: "video.fill") }
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(Theme.muted)
+                    }
+                    .padding(.leading, 28)
+                }
+            }
+        }
+        .foregroundStyle(.primary)
+        .accessibilityHint(here ? "Abrir a chamada" : "Entrar na chamada")
     }
 }
 
