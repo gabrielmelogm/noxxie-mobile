@@ -24,6 +24,7 @@ struct ServersView: View {
                     }
                 }
             }
+            .listStyle(.insetGrouped)
             .overlay {
                 if app.servers.isEmpty {
                     ContentUnavailableView("Nenhum servidor", systemImage: "square.grid.2x2",
@@ -82,6 +83,7 @@ struct ChannelsView: View {
                 }
             }
         }
+        .listStyle(.insetGrouped)
         .overlay {
             if channels.isEmpty { ProgressView() }
         }

@@ -86,13 +86,18 @@ plataforma `ios`. Com ela, o `LoopbackServer` deixaria de ser necessário.
 
 ## Ambiente (Linux)
 
-Já configurado nesta máquina:
+Ferramentas usadas neste projeto:
 
 | O quê | Onde |
 |---|---|
 | Swift 6.4.3 (swiftly) | `~/.local/share/swiftly`, carregado pelo `~/.zshrc` |
-| xtool 1.24.0 | `~/.local/bin/xtool` -> AppImage extraído em `~/.local/share/xtool` (sem FUSE 2) |
+| xtool [2.0.0-beta.2](https://github.com/xtool-org/xtool/releases/tag/2.0.0-beta.2) ou mais recente | `xtool` no PATH; sem FUSE 2, use o AppImage com `APPIMAGE_EXTRACT_AND_RUN=1` |
 | usbmuxd, libimobiledevice, zip | pacotes do Arch; o udev sobe o usbmuxd ao conectar o iPhone |
+
+Para exibir o Liquid Glass nativo, o app precisa ser compilado com o SDK do iOS 26 ou mais recente.
+No Linux, o xtool 1.24.0 gravava a versão mínima do app (iOS 17) como se fosse a versão do SDK,
+o que mantinha a barra de abas antiga mesmo em iPhones atualizados. O xtool 2.0.0-beta.2
+[corrige a versão no binário](https://github.com/xtool-org/xtool/pull/452) e mantém o suporte ao iOS 17.
 
 ### Preparar e rodar
 

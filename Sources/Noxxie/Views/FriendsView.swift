@@ -76,6 +76,7 @@ struct FriendsView: View {
                     }
                 }
             }
+            .listStyle(.insetGrouped)
             .navigationTitle("Amigos")
             .navigationDestination(for: Channel.self) { channel in
                 ChatView(chat: app.chat(for: channel), title: app.conversations.first { $0.channel.id == channel.id }?.user.name)
