@@ -30,6 +30,19 @@ public enum RealtimeEvent: Sendable {
     /// `server.deleted`, `server.banned` e `server.left`.
     case serverGone(serverId: String)
 
+    /// Quem está em cada sala de voz do servidor assinado.
+    case serverSnapshot(serverId: String?, channels: [String: [VoiceParticipant]])
+    case voiceParticipants(serverId: String, channelId: String, participants: [VoiceParticipant])
+    /// Entramos na sala: `peerId` é o nosso nesta chamada.
+    case voiceJoined(channelId: String, peerId: String, participants: [VoiceParticipant])
+    /// Saímos da sala. `reason`: left, replaced, removed, access, moved
+    /// (com `by` e `to`) ou disconnected (com `by`).
+    case voiceLeft(channelId: String, reason: String, by: User?, to: Channel?)
+    case voiceSignal(channelId: String, peerId: String, data: SignalPayload)
+    /// Alguém na sala está chamando a pessoa.
+    case voiceRing(VoiceRing)
+    case voiceRingEnded(callerId: String, userId: String, channelId: String)
+
     /// Tipo que o app ainda não trata.
     case other(type: String)
 
@@ -77,6 +90,26 @@ public enum RealtimeEvent: Sendable {
         case "server.updated": return .serverUpdated(try payload(ServerPayload.self).server)
         case "server.deleted", "server.banned", "server.left":
             return .serverGone(serverId: try payload(ServerRef.self).serverId)
+        case "server.snapshot":
+            let p = try payload(ServerSnapshot.self)
+            return .serverSnapshot(serverId: p.serverId, channels: p.channels)
+        case "voice.participants":
+            let p = try payload(VoiceParticipants.self)
+            return .voiceParticipants(serverId: p.serverId, channelId: p.channelId, participants: p.participants)
+        case "voice.joined":
+            let p = try payload(VoiceJoined.self)
+            return .voiceJoined(channelId: p.channelId, peerId: p.peerId, participants: p.participants)
+        case "voice.left":
+            let p = try payload(VoiceLeft.self)
+            return .voiceLeft(channelId: p.channelId, reason: p.reason, by: p.by, to: p.to)
+        case "voice.signal":
+            let p = try payload(VoiceSignal.self)
+            return .voiceSignal(channelId: p.channelId, peerId: p.peerId, data: p.data)
+        case "voice.ring":
+            return .voiceRing(try payload(VoiceRing.self))
+        case "voice.ring.ended":
+            let p = try payload(VoiceRingEnded.self)
+            return .voiceRingEnded(callerId: p.caller.id, userId: p.user.id, channelId: p.channelId)
         default:
             return .other(type: envelope.type)
         }
@@ -98,6 +131,22 @@ public enum RealtimeEvent: Sendable {
     private struct ChannelDeleted: Decodable { let serverId: String?; let channelId: String }
     private struct ServerRef: Decodable { let serverId: String }
     private struct ServerPayload: Decodable { let server: Server }
+    private struct ServerSnapshot: Decodable { let serverId: String?; let channels: [String: [VoiceParticipant]] }
+    private struct VoiceParticipants: Decodable { let serverId: String; let channelId: String; let participants: [VoiceParticipant] }
+    private struct VoiceJoined: Decodable { let channelId: String; let peerId: String; let participants: [VoiceParticipant] }
+    private struct VoiceLeft: Decodable { let channelId: String; let reason: String; let by: User?; let to: Channel? }
+    private struct VoiceSignal: Decodable { let channelId: String; let peerId: String; let data: SignalPayload }
+    private struct VoiceRingEnded: Decodable { let caller: User; let user: User; let channelId: String }
+}
+
+/// `voice.ring`: alguém chama a pessoa para a sala em que está.
+public struct VoiceRing: Decodable, Hashable, Sendable {
+    public var caller: User
+    public var serverId: String
+    public var serverName: String
+    public var channelId: String
+    public var channelName: String
+    public var expiresInMs: Int
 }
 
 /// Comandos que o app manda pelo WebSocket.
@@ -108,6 +157,13 @@ public enum RealtimeCommand: Sendable, Equatable {
     case watchServer(String?)
     case typingStart(channelId: String)
     case setPresence(PresenceStatus)
+    /// `resume`: voltando à chamada depois de o realtime cair, com o mesmo id.
+    case voiceJoin(channelId: String, muted: Bool, deafened: Bool, resume: Bool)
+    case voiceLeave
+    /// O iPhone não manda tela nem câmera: só o microfone e o som.
+    case voiceState(muted: Bool, deafened: Bool)
+    case voiceSignal(peerId: String, data: SignalPayload)
+    case voiceRingDecline(callerId: String)
 
     public struct ResumeToken: Codable, Sendable, Equatable {
         public var peerId: String
@@ -148,6 +204,24 @@ public enum RealtimeCommand: Sendable, Equatable {
         case let .setPresence(status):
             struct Frame: Encodable { let type = "presence.set"; let status: PresenceStatus }
             data = try encoder.encode(Frame(status: status))
+        case let .voiceJoin(channelId, muted, deafened, resume):
+            struct Frame: Encodable { let type = "voice.join"; let channelId: String; let muted: Bool; let deafened: Bool; let resume: Bool }
+            data = try encoder.encode(Frame(channelId: channelId, muted: muted, deafened: deafened, resume: resume))
+        case .voiceLeave:
+            struct Frame: Encodable { let type = "voice.leave" }
+            data = try encoder.encode(Frame())
+        case let .voiceState(muted, deafened):
+            struct Frame: Encodable {
+                let type = "voice.state"; let muted: Bool; let deafened: Bool
+                let screen = false; let camera = false; let screenAudio = false
+            }
+            data = try encoder.encode(Frame(muted: muted, deafened: deafened))
+        case let .voiceSignal(peerId, payload):
+            struct Frame: Encodable { let type = "voice.signal"; let peerId: String; let data: SignalPayload }
+            data = try encoder.encode(Frame(peerId: peerId, data: payload))
+        case let .voiceRingDecline(callerId):
+            struct Frame: Encodable { let type = "voice.ring.decline"; let callerId: String }
+            data = try encoder.encode(Frame(callerId: callerId))
         }
         return String(decoding: data, as: UTF8.self)
     }

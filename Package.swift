@@ -11,8 +11,16 @@ let appTarget: [Target] = kitOnly ? [] : [
     // O app SwiftUI. Só compila com o SDK do iOS (`xtool dev`).
     .target(
         name: "Noxxie",
-        dependencies: ["NoxxieKit"]
+        dependencies: [
+            "NoxxieKit",
+            // Chamadas de voz: o mesmo WebRTC do Chrome, como xcframework.
+            .product(name: "WebRTC", package: "WebRTC"),
+        ]
     ),
+]
+
+let appDependencies: [Package.Dependency] = kitOnly ? [] : [
+    .package(url: "https://github.com/stasel/WebRTC", exact: "159.0.0"),
 ]
 
 let package = Package(
@@ -29,6 +37,7 @@ let package = Package(
             targets: ["Noxxie"]
         ),
     ],
+    dependencies: appDependencies,
     targets: [
         // Só Foundation: modelos, REST e realtime. Compila e testa no Linux,
         // sem o SDK do iOS (`swift test`).

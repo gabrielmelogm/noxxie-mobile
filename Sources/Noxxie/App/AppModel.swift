@@ -33,6 +33,7 @@ final class AppModel {
 
     let api = APIClient()
     let realtime: RealtimeClient
+    let voice = VoiceModel()
     @ObservationIgnored private var chats: [String: ChatModel] = [:]
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
     /// O primeiro `ready` da sessão vem logo depois do `reload()` do login.
@@ -40,13 +41,17 @@ final class AppModel {
 
     init() {
         realtime = RealtimeClient(url: api.realtimeURL)
+        voice.attach(self)
         listeners.append(Task { [weak self] in
             guard let events = self?.realtime.events else { return }
             for await event in events { self?.handle(event) }
         })
         listeners.append(Task { [weak self] in
             guard let states = self?.realtime.connection else { return }
-            for await connected in states { self?.connected = connected }
+            for await connected in states {
+                self?.connected = connected
+                self?.voice.connectionChanged(connected)
+            }
         })
         Task { await bootstrap() }
     }
@@ -101,6 +106,7 @@ final class AppModel {
 
     /// Esquece a sessão local (logout ou sessão expirada).
     func endSession() async {
+        voice.reset()
         SessionStore.clear()
         await api.setToken(nil)
         await realtime.stop()
@@ -201,6 +207,7 @@ final class AppModel {
     // MARK: - Realtime
 
     private func handle(_ event: RealtimeEvent) {
+        voice.handle(event)
         switch event {
         case .ready:
             guard readyBefore else { readyBefore = true; break }
@@ -211,7 +218,8 @@ final class AppModel {
             }
         case .sessionExpired:
             Task { await endSession() }
-        case .pong, .other, .error:
+        case .pong, .other, .error, .serverSnapshot, .voiceParticipants, .voiceJoined, .voiceLeft, .voiceSignal,
+             .voiceRing, .voiceRingEnded:
             break
 
         case let .messageCreated(message, serverId):

@@ -188,6 +188,12 @@ public actor APIClient {
         try await sendEmpty("DELETE", "/friends/\(userId)")
     }
 
+    /// Servidores STUN/TURN para as chamadas.
+    public func voiceConfig() async throws -> [IceServer] {
+        let config: IceConfig = try await send("GET", "/voice/config")
+        return config.iceServers
+    }
+
     // MARK: - Transporte
 
     private struct Empty: Encodable {}
