@@ -48,45 +48,37 @@ plataforma `ios`. Com ela, o `LoopbackServer` deixaria de ser necessário.
 
 ## Ambiente (Linux)
 
-Pré-requisitos já instalados nesta máquina:
+Já configurado nesta máquina:
 
 | O quê | Onde |
 |---|---|
-| Swift 6.4.3 (swiftly) | `~/.local/share/swiftly` (carregue com `. ~/.local/share/swiftly/env.sh`) |
-| xtool 1.24.0 | `~/.local/bin/xtool` -> AppImage extraído em `~/.local/share/xtool` |
-| usbmuxd, libimobiledevice | pacotes do Arch |
+| Swift 6.4.3 (swiftly) | `~/.local/share/swiftly`, carregado pelo `~/.zshrc` |
+| xtool 1.24.0 | `~/.local/bin/xtool` -> AppImage extraído em `~/.local/share/xtool` (sem FUSE 2) |
+| usbmuxd, libimobiledevice | pacotes do Arch; o udev sobe o usbmuxd ao conectar o iPhone |
 
-No Arch, o toolchain do Swift (compilado para Ubuntu) procura `libncurses.so.6` e
-`libxml2.so.2`. Rode `scripts/fix-swift-arch.sh` depois de instalar ou atualizar o
-toolchain. Para tirar os avisos "no version information available", instale
-`libxml2-legacy` (`sudo pacman -S libxml2-legacy`) e rode o script de novo.
-
-O AppImage do xtool foi extraído (`--appimage-extract`) porque o sistema não tem FUSE 2.
-
-### Configurar o xtool (uma vez)
-
-1. Baixe o **Xcode 27.1** (`.xip`) em <https://developer.apple.com/download/all/?q=Xcode>,
-   pelo navegador, com seu Apple ID.
-2. Rode `xtool setup`:
-   - escolha o login: chave de API (conta paga do Apple Developer Program) ou senha
-     (qualquer Apple ID, usa APIs privadas da Apple: prefira uma conta separada);
-   - informe o caminho do `Xcode_27.1.xip`. O xtool extrai o SDK do iOS.
-3. Confira com `swift sdk list` (deve aparecer `darwin`).
-
-### Rodar no iPhone
+### Preparar e rodar
 
 ```sh
-. ~/.local/share/swiftly/env.sh
-xtool devices      # conecte o iPhone pelo USB e toque em "Confiar"
-xtool dev          # compila, assina, instala e abre o app
+./scripts/setup.sh    # uma vez; pode repetir, pula o que já está pronto
+xtool dev             # compila, assina, instala e abre o app no iPhone
 ```
 
-Na primeira vez:
-- ative o **Modo de desenvolvedor** em Ajustes > Privacidade e segurança;
-- confie no desenvolvedor em Ajustes > Geral > VPN e gerenciamento de dispositivos.
+O `setup.sh` corrige as bibliotecas do Arch (`fix-swift-arch.sh`), instala o SDK do iOS,
+faz o login na Apple e lista o iPhone conectado. Duas coisas a Apple não deixa automatizar:
 
-Com Apple ID gratuito, o perfil de provisionamento vale 7 dias: rode `xtool dev` de novo
-para renovar.
+- **Xcode.xip:** o SDK do iOS sai dele, e o download exige login no site da Apple. O script
+  abre a página, espera o arquivo aparecer em `~/Downloads` e segue sozinho (ou passe o caminho:
+  `./scripts/setup.sh ~/Downloads/Xcode_27.1.xip`).
+- **Apple ID:** necessário para assinar o app. O xtool pergunta uma vez e guarda a sessão.
+  "Password" funciona com qualquer Apple ID, mas usa APIs privadas da Apple (prefira uma conta
+  separada); "API Key" exige o Apple Developer Program.
+
+No iPhone, na primeira vez: ative o **Modo de desenvolvedor** (Ajustes > Privacidade e
+segurança) e confie no desenvolvedor (Ajustes > Geral > VPN e gerenciamento de dispositivos).
+Com Apple ID gratuito o app vale 7 dias; rode `xtool dev` de novo para renovar.
+
+Para tirar os avisos "no version information available" do libxml2:
+`sudo pacman -S libxml2-legacy && ./scripts/fix-swift-arch.sh`.
 
 Outros comandos:
 
