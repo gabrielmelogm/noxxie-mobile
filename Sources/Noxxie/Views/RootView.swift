@@ -34,21 +34,26 @@ struct MainTabs: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TabView {
+        @Bindable var app = app
+        TabView(selection: $app.tab) {
             ServersView()
                 .withCallBar()
                 .tabItem { Label("Servidores", systemImage: "square.grid.2x2") }
+                .tag(AppModel.Tab.servers)
             ConversationsView()
                 .withCallBar()
                 .tabItem { Label("Mensagens", systemImage: "bubble.left.and.bubble.right") }
                 .badge(app.conversations.reduce(0) { $0 + app.unreadCount(channelId: $1.channel.id) })
+                .tag(AppModel.Tab.conversations)
             FriendsView()
                 .withCallBar()
                 .tabItem { Label("Amigos", systemImage: "person.2") }
                 .badge(app.friends.incoming.count)
+                .tag(AppModel.Tab.friends)
             ProfileView()
                 .withCallBar()
                 .tabItem { Label("Você", systemImage: "person.crop.circle") }
+                .tag(AppModel.Tab.profile)
         }
         .overlay(alignment: .top) { NoticeBanner() }
         .sheet(isPresented: Binding(

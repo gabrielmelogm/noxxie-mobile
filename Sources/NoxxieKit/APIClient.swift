@@ -132,6 +132,17 @@ public actor APIClient {
 
     public func me() async throws -> User { try await send("GET", "/me") }
 
+    /// Liga as notificações push neste iPhone (o token fica com a sessão).
+    public func registerPushDevice(token: String, environment: PushEnvironment) async throws {
+        struct Body: Encodable { let token: String; let environment: PushEnvironment }
+        try await sendEmpty("PUT", "/push/devices", body: Body(token: token, environment: environment))
+    }
+
+    /// Desliga as notificações push neste iPhone.
+    public func unregisterPushDevice(token: String) async throws {
+        try await sendEmpty("DELETE", "/push/devices/\(token)")
+    }
+
     public func servers() async throws -> [Server] { try await send("GET", "/servers") }
 
     public func channels(serverId: String) async throws -> [Channel] {
@@ -213,6 +224,10 @@ public actor APIClient {
 
     private func sendEmpty(_ method: String, _ path: String) async throws {
         _ = try await perform(method, path, query: [], body: Optional<Empty>.none, authenticated: true)
+    }
+
+    private func sendEmpty<Body: Encodable>(_ method: String, _ path: String, body: Body) async throws {
+        _ = try await perform(method, path, query: [], body: body, authenticated: true)
     }
 
     private func perform<Body: Encodable>(_ method: String, _ path: String, query: [URLQueryItem], body: Body?, authenticated: Bool) async throws -> Data {

@@ -4,6 +4,7 @@ import SwiftUI
 struct ProfileView: View {
     @Environment(AppModel.self) private var app
     @AppStorage("presence") private var presence = PresenceStatus.online.rawValue
+    @AppStorage(PushNotifications.voiceJoinKey) private var voiceJoin = true
     @State private var confirmSignOut = false
 
     var body: some View {
@@ -44,6 +45,13 @@ struct ProfileView: View {
                     .labelsHidden()
                 }
                 Section {
+                    Toggle("Entradas em salas de voz", isOn: $voiceJoin)
+                } header: {
+                    Text("Notificações")
+                } footer: {
+                    Text("Avisa quando alguém de um servidor seu entra numa sala de voz e você não está em uma chamada, mesmo com o app fechado.")
+                }
+                Section {
                     LabeledContent("Conexão", value: app.connected ? "Conectado" : "Reconectando…")
                     LabeledContent("Versão", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
                 }
@@ -52,6 +60,11 @@ struct ProfileView: View {
                 }
             }
             .navigationTitle("Você")
+            .onChange(of: voiceJoin) { _, enabled in
+                Task {
+                    if enabled { await PushNotifications.shared.enable() } else { await PushNotifications.shared.disable() }
+                }
+            }
             .onChange(of: presence) { _, value in
                 if let status = PresenceStatus(rawValue: value) { app.setPresence(status) }
             }

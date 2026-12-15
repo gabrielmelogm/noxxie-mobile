@@ -3,9 +3,10 @@ import SwiftUI
 
 struct ServersView: View {
     @Environment(AppModel.self) private var app
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List(app.servers) { server in
                 NavigationLink(value: server) {
                     HStack(spacing: 12) {
@@ -34,6 +35,12 @@ struct ServersView: View {
             .navigationDestination(for: Channel.self) { ChatView(chat: app.chat(for: $0)) }
             .refreshable { await app.reload() }
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
+        }
+        .onChange(of: app.openingServer) { _, server in
+            // Tocou numa notificação de sala de voz: abre o servidor dela.
+            guard let server else { return }
+            path = NavigationPath([server])
+            app.openingServer = nil
         }
     }
 }
