@@ -1,0 +1,36 @@
+name: Testes
+
+# Roda os testes do NoxxieKit (modelos, REST, realtime, convites, protocolo de
+# voz) em cada PR e em cada push no main. É o mesmo que scripts/test.sh: só o
+# NoxxieKit, que compila no Linux sem o SDK do iOS.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  noxxiekit:
+    runs-on: ubuntu-latest
+    container: swift:6.4-noble
+    timeout-minutes: 15
+    env:
+      NOXXIE_KIT_ONLY: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: .build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: swiftpm-${{ runner.os }}-
+
+      - name: Testes
+        run: swift test --parallel
