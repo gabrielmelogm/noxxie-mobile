@@ -24,6 +24,7 @@ final class Peer {
     var restore: Task<Void, Never>?
 
     var sender: RTCRtpSender?
+    var cameraSender: RTCRtpSender?
     var voiceReceiver: RTCRtpReceiver?
     var voiceTrack: RTCAudioTrack?
     var screenAudio: RTCAudioTrack?

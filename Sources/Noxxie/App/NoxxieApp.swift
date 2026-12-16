@@ -11,6 +11,7 @@ struct NoxxieApp: App {
             RootView()
                 .environment(app)
                 .environment(app.voice)
+                .environment(\.locale, app.language.locale)
                 .tint(Theme.brand)
                 .preferredColorScheme(.dark)
         }

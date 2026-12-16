@@ -3,14 +3,18 @@ import SwiftUI
 
 struct AvatarView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let user: User
     var size: CGFloat = 36
     var status: PresenceStatus?
+    var animated = false
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             Group {
-                if let url = app.api.mediaURL(user.avatarStill ?? user.avatar) {
+                if animated, user.avatarSource == "gif", let gif = user.avatar, !reduceMotion {
+                    GifArtwork(path: gif, fallback: user.avatarStill, animated: true, contentMode: .fill)
+                } else if let url = app.api.mediaURL(user.avatarStill ?? user.avatar) {
                     AsyncImage(url: url) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
@@ -47,6 +51,8 @@ struct ServerIcon: View {
     @Environment(AppModel.self) private var app
     let server: Server
     var size: CGFloat = 44
+    /// Destaque com a cor da marca (servidor com novidades ou aberto).
+    var highlighted = false
 
     var body: some View {
         Group {
@@ -57,14 +63,16 @@ struct ServerIcon: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
+        .accessibilityHidden(true)
     }
 
     private var letters: some View {
         ZStack {
-            Theme.raised
+            highlighted ? Theme.brand : Theme.fillHover
             Text(User(id: server.id, name: server.name).initials)
-                .font(.system(size: size * 0.36, weight: .semibold))
+                .font(.system(size: size * 0.32, weight: .heavy))
+                .foregroundStyle(highlighted ? Theme.onBrand : .white)
         }
     }
 }

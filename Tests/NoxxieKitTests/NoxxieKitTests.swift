@@ -103,6 +103,23 @@ import Testing
         #expect(list.incoming.count == 1)
     }
 
+    @Test func profilePatchLeavesUnchangedFieldsOutAndSendsExplicitRemovals() throws {
+        var changes = ProfileChanges()
+        #expect(changes.isEmpty)
+        changes.pronouns = ""
+        changes.avatarGif = .remove
+        changes.language = .system
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        #expect(String(decoding: try encoder.encode(changes), as: UTF8.self) ==
+                #"{"avatarGif":null,"language":null,"pronouns":""}"#)
+
+        changes = ProfileChanges()
+        changes.language = .spanish
+        #expect(String(decoding: try encoder.encode(changes), as: UTF8.self) == #"{"language":"es"}"#)
+        #expect(!changes.isEmpty)
+    }
+
     @Test func mediaURLsResolveAgainstTheAPI() {
         let api = APIClient()
         #expect(api.mediaURL("/api/files/f1/foto.png")?.absoluteString == "https://api.noxxie.io/api/files/f1/foto.png")
@@ -183,5 +200,38 @@ import Testing
     @Test func environmentEncodesAsTheAPIExpects() throws {
         let data = try NoxxieJSON.encoder().encode(["environment": PushEnvironment.sandbox])
         #expect(String(decoding: data, as: UTF8.self) == #"{"environment":"sandbox"}"#)
+    }
+}
+
+@Suite struct InviteTests {
+    let code = "3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f"
+
+    @Test func readsTheCodeFromTheLinkOrAlone() {
+        #expect(InviteCode.parse("https://app.noxxie.io/?invite=\(code)") == code)
+        #expect(InviteCode.parse("app.noxxie.io/?invite=\(code)") == code)
+        #expect(InviteCode.parse("  \(code.uppercased())\n") == code)
+        #expect(InviteCode.parse("https://app.noxxie.io/?ref=x&invite=\(code)") == code)
+    }
+
+    @Test func rejectsWhatIsNotAnInvite() {
+        #expect(InviteCode.parse("") == nil)
+        #expect(InviteCode.parse("k7Q2mX9") == nil)
+        #expect(InviteCode.parse("https://app.noxxie.io/") == nil)
+        #expect(InviteCode.parse("https://app.noxxie.io/?invite=nope") == nil)
+    }
+
+    @Test func decodesAPreviewAndCountsTheUsesLeft() throws {
+        let json = #"""
+        {"code":"\#(code)","url":"https://app.noxxie.io/?invite=\#(code)","expiresAt":null,"maxUses":10,"uses":3,
+         "server":{"id":"s1","name":"Clube de Corrida","ownerId":"u1","icon":null,"description":""}}
+        """#
+        let invite = try NoxxieJSON.decoder().decode(Invite.self, from: Data(json.utf8))
+        #expect(invite.server?.name == "Clube de Corrida")
+        #expect(invite.expiresAt == nil)
+        #expect(invite.usesLeft == 7)
+    }
+
+    @Test func encodesTheRingCommand() throws {
+        #expect(try RealtimeCommand.voiceRing(userId: "u2").encoded() == #"{"type":"voice.ring","userId":"u2"}"#)
     }
 }

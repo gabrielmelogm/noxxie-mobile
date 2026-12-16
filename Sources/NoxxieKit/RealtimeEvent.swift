@@ -160,10 +160,11 @@ public enum RealtimeCommand: Sendable, Equatable {
     /// `resume`: voltando à chamada depois de o realtime cair, com o mesmo id.
     case voiceJoin(channelId: String, muted: Bool, deafened: Bool, resume: Bool)
     case voiceLeave
-    /// O iPhone não manda tela nem câmera: só o microfone e o som.
-    case voiceState(muted: Bool, deafened: Bool)
+    case voiceState(muted: Bool, deafened: Bool, camera: Bool = false)
     case voiceSignal(peerId: String, data: SignalPayload)
     case voiceRingDecline(callerId: String)
+    /// Chama alguém do servidor para a sala de voz em que a pessoa está.
+    case voiceRing(userId: String)
 
     public struct ResumeToken: Codable, Sendable, Equatable {
         public var peerId: String
@@ -210,18 +211,21 @@ public enum RealtimeCommand: Sendable, Equatable {
         case .voiceLeave:
             struct Frame: Encodable { let type = "voice.leave" }
             data = try encoder.encode(Frame())
-        case let .voiceState(muted, deafened):
+        case let .voiceState(muted, deafened, camera):
             struct Frame: Encodable {
                 let type = "voice.state"; let muted: Bool; let deafened: Bool
-                let screen = false; let camera = false; let screenAudio = false
+                let screen = false; let camera: Bool; let screenAudio = false
             }
-            data = try encoder.encode(Frame(muted: muted, deafened: deafened))
+            data = try encoder.encode(Frame(muted: muted, deafened: deafened, camera: camera))
         case let .voiceSignal(peerId, payload):
             struct Frame: Encodable { let type = "voice.signal"; let peerId: String; let data: SignalPayload }
             data = try encoder.encode(Frame(peerId: peerId, data: payload))
         case let .voiceRingDecline(callerId):
             struct Frame: Encodable { let type = "voice.ring.decline"; let callerId: String }
             data = try encoder.encode(Frame(callerId: callerId))
+        case let .voiceRing(userId):
+            struct Frame: Encodable { let type = "voice.ring"; let userId: String }
+            data = try encoder.encode(Frame(userId: userId))
         }
         return String(decoding: data, as: UTF8.self)
     }

@@ -3,8 +3,10 @@ import SwiftUI
 
 struct GifPicker: View {
     let onPick: (GifChoice) -> Void
+    var pickAccessibilityTitle = "Enviar GIF"
 
     @Environment(AppModel.self) private var app
+    @Environment(\.locale) private var locale
     @State private var query = ""
     @State private var request = Request(search: "")
     @State private var completed: Request?
@@ -31,7 +33,7 @@ struct GifPicker: View {
     var body: some View {
         let requested = request
         VStack(spacing: 6) {
-            PickerSearchField(prompt: "Buscar no Klipy", query: $query)
+            PickerSearchField(prompt: settingsString("Buscar no Klipy", locale: locale), query: $query)
             resultsList
             Text("GIFs por KLIPY")
                 .font(.caption2.weight(.semibold))
@@ -56,7 +58,7 @@ struct GifPicker: View {
                     }
                     .scrollIndicators(.hidden)
                 }
-                Text(search.isEmpty ? "GIFs em alta" : "Resultados da busca")
+                SettingsText(search.isEmpty ? "GIFs em alta" : "Resultados da busca")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
 
@@ -69,25 +71,25 @@ struct GifPicker: View {
                                     .clipShape(.rect(cornerRadius: 8))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(gif.title.isEmpty ? "Enviar GIF" : "Enviar GIF: \(gif.title)")
+                            .accessibilityLabel(gif.title.isEmpty ? pickAccessibilityTitle : "\(pickAccessibilityTitle): \(gif.title)")
                         }
                     }
                 }
 
                 if loading {
-                    ProgressView("Carregando GIFs…")
+                    ProgressView { SettingsText("Carregando GIFs…") }
                         .frame(maxWidth: .infinity)
                 } else if let error {
                     VStack(spacing: 8) {
                         Text(error).multilineTextAlignment(.center)
-                        Button("Tentar de novo") { request.retry += 1 }
+                    Button { request.retry += 1 } label: { SettingsText("Tentar de novo") }
                     }
                     .frame(maxWidth: .infinity)
                 } else if results.isEmpty {
-                    Text("Nenhum GIF encontrado.")
+                    SettingsText("Nenhum GIF encontrado.")
                         .foregroundStyle(Theme.muted)
                 } else if hasNext && request.page < 5 {
-                    Button("Carregar mais") { request.page += 1 }
+                    Button { request.page += 1 } label: { SettingsText("Carregar mais") }
                         .frame(maxWidth: .infinity)
                 }
             }
