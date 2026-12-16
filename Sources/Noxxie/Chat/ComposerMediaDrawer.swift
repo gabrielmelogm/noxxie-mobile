@@ -2,6 +2,7 @@ import NoxxieKit
 import SwiftUI
 
 struct ComposerMediaDrawer: View {
+    @Environment(\.locale) private var locale
     let availableHeight: CGFloat
     let onEmoji: (String) -> Void
     let onGif: (GifChoice) -> Void
@@ -26,7 +27,7 @@ struct ComposerMediaDrawer: View {
     var body: some View {
         VStack(spacing: 0) {
             handle
-            Picker("Conteúdo da gaveta", selection: $tab) {
+            Picker(settingsString("Conteúdo da gaveta", locale: locale), selection: $tab) {
                 Text(Tab.emoji.rawValue).tag(Tab.emoji)
                 Text(Tab.gifs.rawValue).tag(Tab.gifs)
             }
@@ -67,13 +68,14 @@ struct ComposerMediaDrawer: View {
                     }
             )
             .onTapGesture { expanded.toggle() }
-            .accessibilityLabel(expanded ? "Reduzir gaveta" : "Ampliar gaveta")
+            .accessibilityLabel(Text(settingsString(expanded ? "Reduzir gaveta" : "Ampliar gaveta", locale: locale)))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { expanded.toggle() }
     }
 }
 
 struct PickerSearchField: View {
+    @Environment(\.locale) private var locale
     let prompt: String
     @Binding var query: String
     @FocusState private var focused: Bool
@@ -93,7 +95,7 @@ struct PickerSearchField: View {
                         .frame(minWidth: 32, minHeight: 40)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Limpar busca")
+                .accessibilityLabel(Text(settingsString("Limpar busca", locale: locale)))
             }
         }
         .padding(.horizontal, 10)

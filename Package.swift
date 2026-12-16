@@ -15,7 +15,8 @@ let appTarget: [Target] = kitOnly ? [] : [
             "NoxxieKit",
             // Chamadas de voz: o mesmo WebRTC do Chrome, como xcframework.
             .product(name: "WebRTC", package: "WebRTC"),
-        ]
+        ],
+        resources: [.process("Localization")]
     ),
 ]
 

@@ -28,6 +28,10 @@ final class AppModel {
     /// Erro de uma ação, mostrado num alerta.
     var alert: String?
     var discordLoginEnabled = false
+    private(set) var provider: Provider?
+    private(set) var language = InterfaceLanguage(rawValue: UserDefaults.standard.string(forKey: "interfaceLanguage") ?? "") ?? .system
+    private(set) var presence = PresenceStatus(rawValue: UserDefaults.standard.string(forKey: "presence") ?? "") ?? .online
+    private(set) var savingProfile = false
     /// Canal aberto na tela: não conta como não lido.
     var activeChannel: String?
     /// Aba escolhida.
@@ -44,6 +48,8 @@ final class AppModel {
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
     /// O primeiro `ready` da sessão vem logo depois do `reload()` do login.
     @ObservationIgnored private var readyBefore = false
+    @ObservationIgnored private var sessionID = UUID()
+    @ObservationIgnored private var endingSession = false
 
     init() {
         realtime = RealtimeClient(url: api.realtimeURL)
@@ -58,6 +64,9 @@ final class AppModel {
             for await connected in states {
                 self?.connected = connected
                 self?.voice.connectionChanged(connected)
+                if connected, let self, self.presence != .online {
+                    self.setPresence(self.presence)
+                }
             }
         })
         Task { await bootstrap() }
@@ -67,16 +76,18 @@ final class AppModel {
 
     func bootstrap() async {
         discordLoginEnabled = (try? await api.discordAuthEnabled()) ?? false
-        guard let token = SessionStore.load() else {
+        guard let session = SessionStore.load() else {
             phase = .signedOut
             return
         }
-        await api.setToken(token)
+        await api.setToken(session.token)
         do {
-            me = try await api.me()
+            applyOwnProfile(try await api.me())
+            provider = session.provider
+            sessionID = UUID()
             phase = .signedIn
-            await realtime.start(token: token)
-            await PushNotifications.shared.enable()
+            await realtime.start(token: session.token)
+            await PushNotifications.shared.sync()
             await reload()
         } catch APIError.unauthorized {
             await endSession()
@@ -85,7 +96,7 @@ final class AppModel {
         }
     }
 
-    enum Provider { case google, discord }
+    enum Provider: String, Codable { case google, discord }
 
     func signIn(with provider: Provider) async {
         signingIn = true
@@ -94,12 +105,14 @@ final class AppModel {
         do {
             let flow = BrowserSignIn(api: api)
             let session = provider == .google ? try await flow.google() : try await flow.discord()
-            SessionStore.save(session.token)
+            SessionStore.save(.init(token: session.token, provider: provider))
             await api.setToken(session.token)
-            me = session.user
+            applyOwnProfile(session.user)
+            self.provider = provider
+            sessionID = UUID()
             phase = .signedIn
             await realtime.start(token: session.token)
-            await PushNotifications.shared.enable()
+            await PushNotifications.shared.sync()
             await reload()
         } catch is CancellationError {
             // A pessoa fechou o navegador.
@@ -115,11 +128,16 @@ final class AppModel {
 
     /// Esquece a sessão local (logout ou sessão expirada).
     func endSession() async {
+        guard !endingSession else { return }
+        endingSession = true
+        defer { endingSession = false }
+        sessionID = UUID()
         voice.reset()
         SessionStore.clear()
         await api.setToken(nil)
         await realtime.stop()
         me = nil
+        provider = nil
         servers = []
         channels = [:]
         conversations = []
@@ -127,7 +145,41 @@ final class AppModel {
         unread = [:]
         chats = [:]
         readyBefore = false
+        if tab == .profile { tab = .servers }
         phase = .signedOut
+    }
+
+    func saveProfile(_ changes: ProfileChanges) async throws -> User {
+        guard !savingProfile else { throw CancellationError() }
+        savingProfile = true
+        defer { savingProfile = false }
+        let sessionID = self.sessionID
+        do {
+            let updated = try await api.updateProfile(changes)
+            guard sessionID == self.sessionID else { throw CancellationError() }
+            applyOwnProfile(updated)
+            return updated
+        } catch APIError.unauthorized {
+            if sessionID == self.sessionID { await endSession() }
+            throw APIError.unauthorized
+        }
+    }
+
+    func deleteAccount() async throws {
+        let sessionID = self.sessionID
+        do {
+            try await api.deleteAccount()
+            if sessionID == self.sessionID { await endSession() }
+        } catch APIError.unauthorized {
+            if sessionID == self.sessionID { await endSession() }
+            throw APIError.unauthorized
+        }
+    }
+
+    private func applyOwnProfile(_ user: User) {
+        me = user
+        language = InterfaceLanguage(rawValue: user.language ?? "") ?? .system
+        UserDefaults.standard.set(language.rawValue, forKey: "interfaceLanguage")
     }
 
     // MARK: - Dados
@@ -207,6 +259,8 @@ final class AppModel {
     }
 
     func setPresence(_ status: PresenceStatus) {
+        presence = status
+        UserDefaults.standard.set(status.rawValue, forKey: "presence")
         Task { await realtime.send(.setPresence(status)) }
     }
 
@@ -250,6 +304,10 @@ final class AppModel {
                     ?? ReadState(channelId: message.channelId, serverId: serverId, lastReadId: "0", unread: 0)
                 state.unread = min(100, state.unread + 1)
                 unread[message.channelId] = state
+                if presence != .dnd, !voice.inCall,
+                   serverId == nil || message.mentions?.contains(where: { $0.id == me?.id }) == true {
+                    PushNotifications.shared.playMessageSound()
+                }
             }
         case .messageUpdated(let message):
             chats[message.channelId]?.receive(message)

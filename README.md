@@ -13,12 +13,20 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
 - Status (disponível, ausente, não perturbe) e logout
 - Chamadas de voz: entrar e sair das salas, microfone, som, alto-falante, quem está falando,
   quem está em cada sala, áudio em segundo plano, ser chamado para uma sala, e assistir à
-  tela e à câmera que os outros compartilham (com o som da tela)
+  tela e à câmera que os outros compartilham (com o som da tela), além de compartilhar
+  a própria câmera com desfoque ou imagem de fundo
+- Configurações pela aba **Você**: conta, edição de perfil, idioma, notificações, dispositivos
+  e volumes da chamada, sensibilidade do microfone e prévia da câmera
 - Notificação push quando alguém de um servidor em comum entra numa sala de voz e você não
   está numa chamada, com o app aberto ou fechado (como no desktop)
+- Entrar em servidores por link ou código de convite, criar servidores, convidar pessoas
+  (link com validade e limite de usos, ou direto para amigos por mensagem), adicionar amigos
+  pelo nome e chamar alguém para a sala de voz em que você está
+- Telas em Liquid Glass seguindo o protótipo do iPhone, com o gesto de deslizar da borda para
+  voltar em todas as telas
 
-Ainda não tem: compartilhar a própria tela ou câmera, envio de arquivos, push de mensagens,
-criar servidores e canais e as configurações de servidor.
+Ainda não tem: compartilhar a própria tela, envio de arquivos, push de mensagens,
+criar canais, as configurações de servidor e chamadas diretas (a API só tem salas de voz).
 
 ## Estrutura
 
@@ -50,8 +58,9 @@ vem de `GET /voice/config`. As regras de negociação que precisam bater com o d
 motor nativo do Linux (quem faz a primeira oferta, quem cede numa colisão, nome dos streams de
 tela e câmera, Opus estéreo) ficam em `NoxxieKit/VoiceProtocol.swift`, com testes.
 
-O iPhone só manda o microfone (`voice.state` sempre com `screen` e `camera` falsos). O
-`UIBackgroundModes: audio` mantém a chamada e o WebSocket vivos com o app em segundo plano.
+O iPhone manda o microfone e, quando ligada, a câmera (`voice.state.camera` e o stream `camera`
+na sinalização). Os efeitos de fundo usam o Vision no aparelho. O `UIBackgroundModes: audio`
+mantém a chamada e o WebSocket vivos em segundo plano; a câmera é desligada ao sair do app.
 
 ### Notificações push
 
@@ -65,7 +74,8 @@ perturbe" ou com o canal silenciado. O app:
 - descobre se o token é do sandbox ou de produção pelo `aps-environment` do
   `embedded.mobileprovision`;
 - mostra o aviso também com o app aberto, menos durante uma chamada; tocar nele abre o servidor;
-- tem a opção **Você > Notificações > Entradas em salas de voz**, que remove o aparelho da API.
+- remove o aparelho da API quando os avisos de voz ou a permissão geral são desativados
+  em **Você > Notificações**.
 
 Requisitos: o entitlement `aps-environment` (`Resources/Noxxie.entitlements`, ligado no
 `xtool.yml`) só é aceito com uma conta do **Apple Developer Program**; com Apple ID gratuito a

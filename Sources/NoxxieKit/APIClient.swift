@@ -137,6 +137,14 @@ public actor APIClient {
 
     public func me() async throws -> User { try await send("GET", "/me") }
 
+    public func updateProfile(_ changes: ProfileChanges) async throws -> User {
+        try await send("PATCH", "/me", body: changes)
+    }
+
+    public func deleteAccount() async throws {
+        try await sendEmpty("DELETE", "/me")
+    }
+
     /// Liga as notificações push neste iPhone (o token fica com a sessão).
     public func registerPushDevice(token: String, environment: PushEnvironment) async throws {
         struct Body: Encodable { let token: String; let environment: PushEnvironment }
@@ -210,6 +218,61 @@ public actor APIClient {
     }
 
     public func friends() async throws -> FriendList { try await send("GET", "/friends") }
+
+    /// Manda um pedido de amizade, ou aceita o da pessoa se ela já tinha pedido.
+    public func requestFriend(userId: String) async throws -> FriendRelation {
+        struct Body: Encodable { let userId: String }
+        struct Response: Decodable { let status: FriendRelation }
+        let response: Response = try await send("POST", "/friends/requests", body: Body(userId: userId))
+        return response.status
+    }
+
+    /// Pessoas com algum servidor em comum cujo nome bate com a busca.
+    public func searchPeople(_ query: String) async throws -> [User] {
+        struct Results: Decodable { let people: [User] }
+        let results: Results = try await send("GET", "/search", query: [URLQueryItem(name: "q", value: query)])
+        return results.people
+    }
+
+    // MARK: - Servidores e convites
+
+    /// Cria um servidor; a resposta é o convite dele, com o servidor dentro.
+    public func createServer(name: String) async throws -> Invite {
+        struct Body: Encodable { let name: String }
+        return try await send("POST", "/servers", body: Body(name: name))
+    }
+
+    /// Um link para compartilhar: o seu que ainda vale, ou um novo.
+    public func shareInvite(serverId: String) async throws -> Invite {
+        try await send("GET", "/servers/\(serverId)/invite")
+    }
+
+    /// Um convite novo com a validade e o limite de usos escolhidos.
+    public func createInvite(serverId: String, expiresIn: InviteLifetime, maxUses: Int?) async throws -> Invite {
+        struct Body: Encodable {
+            let expiresIn: InviteLifetime
+            let maxUses: Int?
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(expiresIn, forKey: .expiresIn)
+                try c.encode(maxUses, forKey: .maxUses)
+            }
+            enum CodingKeys: String, CodingKey { case expiresIn, maxUses }
+        }
+        return try await send("POST", "/servers/\(serverId)/invites", body: Body(expiresIn: expiresIn, maxUses: maxUses))
+    }
+
+    public func previewInvite(code: String) async throws -> Invite {
+        try await send("GET", "/invites/\(code)")
+    }
+
+    public func joinInvite(code: String) async throws -> Server {
+        try await send("POST", "/invites/\(code)/join")
+    }
+
+    public func members(serverId: String) async throws -> [ServerMember] {
+        try await send("GET", "/servers/\(serverId)/members")
+    }
 
     public func acceptFriend(userId: String) async throws {
         struct Response: Decodable { let status: String }

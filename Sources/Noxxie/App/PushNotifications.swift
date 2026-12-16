@@ -1,4 +1,5 @@
 import NoxxieKit
+import AudioToolbox
 import UIKit
 import UserNotifications
 
@@ -12,53 +13,80 @@ final class PushNotifications {
 
     /// Preferência deste aparelho, como `voiceJoin` nas configurações do desktop.
     static let voiceJoinKey = "notifications.voiceJoin"
+    static let allowedKey = "notifications.allowed"
+    static let messageSoundKey = "notifications.messageSound"
+    private static let tokenKey = "notifications.deviceToken"
 
     private weak var app: AppModel?
-    /// O token que o iOS deu nesta execução.
-    private var token: String?
+    private var token = UserDefaults.standard.string(forKey: tokenKey)
+    private var update: Task<Void, Never>?
 
-    var voiceJoinEnabled: Bool {
-        UserDefaults.standard.object(forKey: Self.voiceJoinKey) as? Bool ?? true
+    private var wantsVoicePush: Bool {
+        (UserDefaults.standard.object(forKey: Self.allowedKey) as? Bool ?? true)
+            && (UserDefaults.standard.object(forKey: Self.voiceJoinKey) as? Bool ?? true)
     }
 
     func attach(_ app: AppModel) { self.app = app }
 
-    /// Com a sessão aberta: pede a permissão (só pergunta na primeira vez) e
-    /// o token ao APNs. O token chega em `received(token:)`.
-    func enable() async {
-        guard voiceJoinEnabled else { return }
+    func sync(requestPermission: Bool = true) async {
         let center = UNUserNotificationCenter.current()
-        let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-        guard granted else { return }
-        UIApplication.shared.registerForRemoteNotifications()
-    }
-
-    /// A pessoa desligou as notificações de voz neste iPhone.
-    func disable() async {
-        guard let token, let app else { return }
-        _ = await app.attempt { try await app.api.unregisterPushDevice(token: token) }
+        let status = await center.notificationSettings().authorizationStatus
+        if wantsVoicePush, requestPermission, status == .notDetermined {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+        }
+        let allowed = await Self.systemAllowsPush()
+        if wantsVoicePush && allowed {
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+        await syncToken()
     }
 
     /// O iOS deu (ou renovou) o token: registra na API com a sessão atual.
     /// Roda a cada abertura do app; a API só atualiza a linha do aparelho.
     func received(token: String) {
         self.token = token
-        guard let app, app.phase == .signedIn, voiceJoinEnabled else { return }
-        let environment = PushEnvironment.from(provisioningProfile: Self.provisioningProfile)
-        Task {
+        UserDefaults.standard.set(token, forKey: Self.tokenKey)
+        Task { await syncToken() }
+    }
+
+    private func syncToken() async {
+        let previous = update
+        let next = Task { [weak self] in
+            await previous?.value
+            guard let self, let token, let app, app.phase == .signedIn else { return }
+            let allowed = await Self.systemAllowsPush()
+            guard app.phase == .signedIn else { return }
             do {
-                try await app.api.registerPushDevice(token: token, environment: environment)
+                if wantsVoicePush && allowed {
+                    let environment = PushEnvironment.from(provisioningProfile: Self.provisioningProfile)
+                    try await app.api.registerPushDevice(token: token, environment: environment)
+                } else {
+                    try await app.api.unregisterPushDevice(token: token)
+                }
             } catch {
-                // Sem alerta: a próxima abertura do app tenta de novo.
-                print("Não foi possível registrar as notificações push: \(error)")
+                print("Não foi possível atualizar as notificações push: \(error)")
             }
         }
+        update = next
+        await next.value
+    }
+
+    static func systemAllowsPush() async -> Bool {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        return status == .authorized || status == .provisional || status == .ephemeral
+    }
+
+    func playMessageSound() {
+        guard UIApplication.shared.applicationState == .active,
+              UserDefaults.standard.object(forKey: Self.messageSoundKey) as? Bool ?? true
+        else { return }
+        AudioServicesPlaySystemSound(1057)
     }
 
     /// Se o aviso aparece com o app aberto: não durante uma chamada, como no
     /// desktop (a pessoa pode ter entrado numa sala depois do push sair).
     func shouldPresent() -> Bool {
-        !(app?.voice.inCall ?? false)
+        wantsVoicePush && !(app?.voice.inCall ?? false)
     }
 
     /// Tocar no aviso abre o servidor da sala, com quem está nela.

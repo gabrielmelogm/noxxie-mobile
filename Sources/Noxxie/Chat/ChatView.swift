@@ -4,6 +4,8 @@ import UIKit
 
 struct ChatView: View {
     @Environment(AppModel.self) private var app
+    @Environment(VoiceModel.self) private var voice
+    @Environment(\.locale) private var locale
     @Bindable var chat: ChatModel
     var title: String?
 
@@ -16,6 +18,8 @@ struct ChatView: View {
     @State private var composerHeight: CGFloat = 60
     @State private var actionMessage: Message?
     @State private var pendingAction: (MessageAction, String)?
+    /// Última mensagem lida quando a conversa abriu, para a linha "Novas mensagens".
+    @State private var readUpTo: Int64?
     @FocusState private var composerFocused: Bool
 
     var body: some View {
@@ -29,9 +33,17 @@ struct ChatView: View {
                                 .padding()
                                 .onAppear { loadOlder(proxy) }
                         } else if chat.loaded {
-                            ChannelStart(title: displayTitle, isDM: chat.channel.type == .dm)
+                            ChannelStart(title: displayTitle, dmUser: dmUser)
                         }
                         ForEach(Array(chat.messages.enumerated()), id: \.element.id) { index, message in
+                            let previous = index > 0 ? chat.messages[index - 1] : nil
+                            if previous.map({ !Calendar.current.isDate($0.createdAt, inSameDayAs: message.createdAt) }) ?? !chat.hasMore {
+                                DaySeparator(date: message.createdAt, pill: chat.channel.type != .dm)
+                            }
+                            if let readUpTo, message.sequence > readUpTo, previous.map({ $0.sequence <= readUpTo }) ?? false,
+                               message.author.id != app.me?.id {
+                                NewMessagesSeparator()
+                            }
                             MessageRow(
                                 message: message,
                                 grouped: index > 0 && continues(chat.messages[index - 1], message),
@@ -63,6 +75,7 @@ struct ChatView: View {
                         toggleMedia()
                     }
                 }
+                .background(Theme.chat)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { composerHeight = $0 }
 
                 if mediaVisible {
@@ -83,25 +96,46 @@ struct ChatView: View {
             if readOnly == true { showingMedia = false }
         }
         .overlay { if !chat.loaded { ProgressView().allowsHitTesting(false) } }
-        .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                GlassNavBar(background: Theme.chat) {
+                    GlassBackButton()
+                } center: {
+                    navTitle
+                } trailing: {
+                    if let user = dmUser, voice.inCall, !voice.participants.contains(where: { $0.user.id == user.id }) {
+                        GlassIconButton(symbol: "phone.arrow.up.right",
+                                        label: String(format: settingsString("Chamar %@ para a sala", locale: locale), user.name)) {
+                            voice.ring(user)
+                        }
+                    }
+                }
+                // No chat a barra fica no topo: embaixo ela cobriria o campo de mensagem.
+                CallBar().padding(.top, -4)
+                ConnectionBanner()
+            }
+        }
         .navigationTitle(displayTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(mediaVisible ? .hidden : .automatic, for: .tabBar)
+        .glassScreen(background: Theme.chat)
+        .toolbar(.hidden, for: .tabBar)
         .task { await chat.loadInitial() }
         .onAppear {
+            if let state = app.unread[chat.channel.id], state.unread > 0 {
+                readUpTo = Int64(state.lastReadId)
+            }
             app.activeChannel = chat.channel.id
             chat.markRead()
         }
         .onDisappear {
             if app.activeChannel == chat.channel.id { app.activeChannel = nil }
         }
-        .alert("Editar mensagem", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-            TextField("Mensagem", text: $editText)
-            Button("Salvar") { if let editing { chat.edit(editing, to: editText) } }
-            Button("Cancelar", role: .cancel) {}
+        .alert(settingsString("Editar mensagem", locale: locale), isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            TextField(settingsString("Mensagem", locale: locale), text: $editText)
+            Button(settingsString("Salvar", locale: locale)) { if let editing { chat.edit(editing, to: editText) } }
+            Button(settingsString("Cancelar", locale: locale), role: .cancel) {}
         }
-        .confirmationDialog("Apagar esta mensagem?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
-            Button("Apagar", role: .destructive) { if let confirmDelete { chat.delete(confirmDelete) } }
+        .confirmationDialog(settingsString("Apagar esta mensagem?", locale: locale), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
+            Button(settingsString("Apagar", locale: locale), role: .destructive) { if let confirmDelete { chat.delete(confirmDelete) } }
         }
         .sheet(item: $actionMessage, onDismiss: performMessageAction) { selected in
             if let message = chat.messages.first(where: { $0.id == selected.id }) {
@@ -135,7 +169,35 @@ struct ChatView: View {
     }
 
     private var displayTitle: String {
-        title ?? (chat.channel.type == .dm ? chat.channel.name : "#\(chat.channel.name)")
+        title ?? dmUser?.name ?? (chat.channel.type == .dm ? chat.channel.name : "#\(chat.channel.name)")
+    }
+
+    /// A outra pessoa, numa conversa direta.
+    private var dmUser: User? {
+        guard chat.channel.type == .dm else { return nil }
+        return app.conversations.first { $0.channel.id == chat.channel.id }?.user
+    }
+
+    @ViewBuilder
+    private var navTitle: some View {
+        if let user = dmUser {
+            let status = app.friends.friends.first { $0.user.id == user.id }?.status
+            GlassNavTitle(title: user.name, subtitle: status.map { settingsString(Theme.statusLabel($0), locale: locale) }) {
+                AvatarView(user: user, size: 32, status: status)
+            }
+        } else {
+            let server = app.servers.first { $0.id == chat.channel.serverId }
+            GlassNavTitle(title: chat.channel.name, subtitle: server.map { server in
+                server.memberCount.map {
+                    String(format: settingsString("%@ · %lld pessoas", locale: locale), locale: locale, server.name, $0)
+                } ?? server.name
+            }) {
+                Image(systemName: chat.channel.isPrivate == true ? "lock" : "text.bubble")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+                    .frame(width: 24)
+            }
+        }
     }
 
     private func performMessageAction() {
@@ -181,22 +243,98 @@ struct ChatView: View {
 }
 
 private struct ChannelStart: View {
+    @Environment(\.locale) private var locale
     let title: String
-    let isDM: Bool
+    let dmUser: User?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(isDM ? title : "Bem-vindo a \(title)")
-                .font(.title2.bold())
-            Text(isDM ? "Este é o começo da conversa." : "Este é o começo do canal.")
-                .foregroundStyle(Theme.muted)
+        if let user = dmUser {
+            VStack(spacing: 6) {
+                AvatarView(user: user, size: 88)
+                Text(user.name)
+                    .font(.system(size: 26, weight: .bold))
+                    .padding(.top, 6)
+                SettingsText("Este é o começo da conversa.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.inkMuted)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(String(format: settingsString("Bem-vindo a %@", locale: locale), title))
+                    .font(.title2.bold())
+                SettingsText("Este é o começo do canal.")
+                    .foregroundStyle(Theme.inkMuted)
+            }
+            .padding()
         }
-        .padding()
+    }
+}
+
+/// "Hoje", "Ontem" ou a data, entre as mensagens de dias diferentes.
+private struct DaySeparator: View {
+    @Environment(\.locale) private var locale
+    let date: Date
+    /// Cápsula nos canais; linhas nas conversas diretas.
+    let pill: Bool
+
+    var body: some View {
+        Group {
+            if pill {
+                Text(label)
+                    .font(.caption.bold())
+                    .foregroundStyle(Theme.inkMuted)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 2)
+                    .background(Theme.fill, in: Capsule())
+                    .frame(maxWidth: .infinity)
+            } else {
+                HStack(spacing: 12) {
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                    Text(label).font(.caption.weight(.semibold)).foregroundStyle(Theme.inkSubtle).fixedSize()
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                }
+                .padding(.horizontal)
+            }
+        }
+        .padding(.vertical, 8)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var label: String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return settingsString("Hoje", locale: locale) }
+        if calendar.isDateInYesterday(date) { return settingsString("Ontem", locale: locale) }
+        return date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(locale))
+    }
+}
+
+/// Linha vermelha antes da primeira mensagem não lida.
+private struct NewMessagesSeparator: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Capsule().fill(Theme.danger).frame(height: 2)
+            SettingsText("Novas mensagens")
+                .font(.caption.bold())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 2)
+                .background(Theme.danger, in: Capsule())
+                .fixedSize()
+        }
+        .padding(.horizontal)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
     }
 }
 
 struct MessageRow: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.locale) private var locale
     let message: Message
     let grouped: Bool
     let chat: ChatModel
@@ -204,7 +342,7 @@ struct MessageRow: View {
 
     var body: some View {
         if message.kind != nil {
-            Text("\(message.author.name) \(message.kind == "member_left" ? "saiu do servidor." : message.displayContent)")
+            Text("\(message.author.name) \(message.kind == "member_left" ? settingsString("saiu do servidor.", locale: locale) : message.displayContent)")
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
                 .padding(.horizontal)
@@ -214,10 +352,13 @@ struct MessageRow: View {
                 .padding(.horizontal)
                 .padding(.top, grouped ? 2 : 10)
                 .padding(.bottom, 2)
-                .background(mentionsMe ? Theme.brandSoft.opacity(0.5) : .clear)
+                .background(mentionsMe ? Theme.brandSoft.opacity(0.6) : .clear)
+                .overlay(alignment: .leading) {
+                    if mentionsMe { Rectangle().fill(Theme.brand).frame(width: 3) }
+                }
                 .contentShape(Rectangle())
                 .onLongPressGesture(perform: onActions)
-                .accessibilityAction(named: Text("Ações da mensagem"), onActions)
+                .accessibilityAction(named: Text(settingsString("Ações da mensagem", locale: locale)), onActions)
         }
     }
 
@@ -252,7 +393,8 @@ struct MessageRow: View {
                 }
                 if !message.content.isEmpty {
                     (Text(Linkify.attributed(message.displayContent))
-                        + Text(message.editedAt != nil ? "  (editada)" : "").font(.caption2).foregroundColor(Theme.muted))
+                         + Text(message.editedAt != nil ? "  " + settingsString("(editada)", locale: locale) : "")
+                            .font(.caption2).foregroundColor(Theme.muted))
                 }
                 ForEach(message.attachments ?? []) { attachment in
                     AttachmentView(attachment: attachment)
@@ -275,23 +417,25 @@ struct MessageRow: View {
     }
 
     private var timestamp: some View {
-        Text(message.createdAt, format: .dateTime.day().month().hour().minute())
+        Text(MessageTime.format(message.createdAt, locale: locale))
             .font(.caption)
-            .foregroundStyle(Theme.muted)
+            .foregroundStyle(Theme.inkSubtle)
     }
 }
 
 private struct ReplyLine: View {
+    @Environment(\.locale) private var locale
     let reply: ReplyPreview
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.turn.up.right").font(.caption2)
             if reply.deleted == true {
-                Text("Mensagem apagada").italic()
+                SettingsText("Mensagem apagada").italic()
             } else {
                 Text(reply.author?.name ?? "").bold()
-                Text(Mentions.render(reply.content ?? (reply.attachments == true ? "Anexo" : ""), mentions: reply.mentions ?? []))
+                Text(Mentions.render(reply.content ?? (reply.attachments == true ? settingsString("Anexo", locale: locale) : ""),
+                                     mentions: reply.mentions ?? []))
                     .lineLimit(1)
             }
         }
@@ -327,11 +471,12 @@ private struct ReactionsBar: View {
 
 struct AttachmentView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.locale) private var locale
     let attachment: Attachment
 
     var body: some View {
         if attachment.deleted == true || attachment.unavailable == true {
-            Label("Anexo indisponível", systemImage: "exclamationmark.triangle")
+            Label(settingsString("Anexo indisponível", locale: locale), systemImage: "exclamationmark.triangle")
                 .font(.footnote)
                 .foregroundStyle(Theme.muted)
         } else if attachment.provider == "klipy" {
@@ -370,6 +515,7 @@ struct AttachmentView: View {
 }
 
 private struct PendingRow: View {
+    @Environment(\.locale) private var locale
     let item: ChatModel.Pending
     let chat: ChatModel
 
@@ -390,8 +536,8 @@ private struct PendingRow: View {
                 }
                 if item.failed {
                     HStack {
-                        Button("Tentar de novo") { chat.retry(item) }
-                        Button("Descartar", role: .destructive) { chat.discard(item) }
+                        Button(settingsString("Tentar de novo", locale: locale)) { chat.retry(item) }
+                        Button(settingsString("Descartar", locale: locale), role: .destructive) { chat.discard(item) }
                     }
                     .font(.caption)
                 }
@@ -404,31 +550,46 @@ private struct PendingRow: View {
 }
 
 private struct TypingIndicator: View {
+    @Environment(\.locale) private var locale
     let typists: [ChatModel.Typist]
 
     var body: some View {
         if !typists.isEmpty {
-            Text(label)
+            label
                 .font(.caption)
-                .foregroundStyle(Theme.muted)
+                .foregroundStyle(Theme.inkSubtle)
+                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.vertical, 4)
-                .background(Theme.background)
+                .padding(.horizontal, 28)
+                .padding(.top, 4)
         }
     }
 
-    private var label: String {
+    private var label: Text {
         let names = typists.map(\.user.name)
         switch names.count {
-        case 1: return "\(names[0]) está digitando…"
-        case 2: return "\(names[0]) e \(names[1]) estão digitando…"
-        default: return "Várias pessoas estão digitando…"
+        case 1: return Self.bold(settingsString("%@ está digitando…", locale: locale), [names[0]])
+        case 2: return Self.bold(settingsString("%@ e %@ estão digitando…", locale: locale), [names[0], names[1]])
+        default: return Text(settingsString("Várias pessoas estão digitando…", locale: locale))
         }
+    }
+
+    /// Troca cada `%@` do texto por um nome em negrito.
+    private static func bold(_ format: String, _ names: [String]) -> Text {
+        var result = Text("")
+        var rest = Substring(format)
+        for name in names {
+            guard let range = rest.range(of: "%@") else { break }
+            result = result + Text(String(rest[..<range.lowerBound]))
+                + Text(name).fontWeight(.semibold).foregroundColor(Theme.inkMuted)
+            rest = rest[range.upperBound...]
+        }
+        return result + Text(String(rest))
     }
 }
 
 private struct Composer: View {
+    @Environment(\.locale) private var locale
     @Bindable var chat: ChatModel
     @Binding var draft: String
     var focused: FocusState<Bool>.Binding
@@ -439,59 +600,81 @@ private struct Composer: View {
         VStack(spacing: 0) {
             if let reply = chat.replyingTo {
                 HStack {
-                    (Text("Respondendo a ") + Text(verbatim: reply.author.name).bold()).font(.caption)
+                    (Text(settingsString("Respondendo a", locale: locale) + " ") + Text(verbatim: reply.author.name).bold())
+                        .font(.caption)
                     Spacer()
                     Button { chat.replyingTo = nil } label: { Image(systemName: "xmark.circle.fill") }
-                        .accessibilityLabel("Cancelar resposta")
+                        .accessibilityLabel(Text(settingsString("Cancelar resposta", locale: locale)))
                 }
                 .foregroundStyle(Theme.muted)
                 .padding(.horizontal)
                 .padding(.vertical, 6)
             }
             if chat.channel.readOnly == true {
-                Text("Este canal é somente leitura.")
+                SettingsText("Este canal é somente leitura.")
                     .font(.footnote)
-                    .foregroundStyle(Theme.muted)
+                    .foregroundStyle(Theme.inkSubtle)
                     .frame(maxWidth: .infinity)
                     .padding()
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
-                    HStack(alignment: .bottom, spacing: 0) {
+                    GlassIconButton(symbol: showingMedia ? "keyboard" : "plus",
+                                    label: showingMedia ? "Voltar ao teclado" : "Abrir emojis e GIFs",
+                                    size: 48, action: toggleMedia)
+                    HStack(alignment: .bottom, spacing: 4) {
                         TextField(placeholder, text: $draft, axis: .vertical)
                             .lineLimit(1...5)
                             .focused(focused)
-                            .padding(.leading, 12)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 44)
+                            .padding(.leading, 16)
+                            .padding(.vertical, 13)
+                            .frame(minHeight: 48)
                             .onChange(of: draft) { _, text in if !text.isEmpty { chat.userIsTyping() } }
-                        Button(action: toggleMedia) {
-                            Image(systemName: showingMedia ? "keyboard" : "face.smiling")
-                                .font(.system(size: 21))
-                                .frame(width: 44, height: 44)
+                        if canSend {
+                            GlassIconButton(symbol: "arrow.up", label: "Enviar", size: 40, tinted: true) {
+                                chat.send(draft)
+                                draft = ""
+                            }
+                            .padding(4)
+                        } else {
+                            Button(action: toggleMedia) {
+                                Image(systemName: showingMedia ? "keyboard" : "face.smiling")
+                                    .font(.system(size: 21))
+                                    .foregroundStyle(Theme.inkMuted)
+                                    .frame(width: 40, height: 40)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(4)
+                            .accessibilityLabel(Text(settingsString(showingMedia ? "Voltar ao teclado" : "Abrir emojis e GIFs", locale: locale)))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(showingMedia ? "Voltar ao teclado" : "Abrir emojis e GIFs")
                     }
-                    .background(Theme.raised, in: .rect(cornerRadius: 18))
-                    Button {
-                        chat.send(draft)
-                        draft = ""
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 32))
-                            .frame(width: 44, height: 44)
-                    }
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel("Enviar")
+                    .glass(in: .rect(cornerRadius: 24, style: .continuous), interactive: false)
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
             }
         }
-        .background(.bar)
+    }
+
+    private var canSend: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var placeholder: String {
-        chat.channel.type == .dm ? "Mensagem" : "Conversar em #\(chat.channel.name)"
+        chat.channel.type == .dm ? settingsString("Mensagem", locale: locale)
+            : String(format: settingsString("Escrever em %@", locale: locale), chat.channel.name)
+    }
+}
+
+/// Horário das mensagens: "09:12" hoje, "Ontem às 17:48", "12/03 às 08:00".
+enum MessageTime {
+    static func format(_ date: Date, locale: Locale) -> String {
+        let time = date.formatted(.dateTime.hour().minute().locale(locale))
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return time }
+        let day = calendar.isDateInYesterday(date)
+            ? settingsString("Ontem", locale: locale)
+            : date.formatted(.dateTime.day().month(.twoDigits).locale(locale))
+        return String(format: settingsString("%@ às %@", locale: locale), day, time)
     }
 }

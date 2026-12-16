@@ -50,6 +50,7 @@ struct GifArtwork: View {
     let path: String
     var fallback: String?
     var animated = false
+    var contentMode: ContentMode = .fit
 
     @State private var image: CGImage?
     @State private var failed = false
@@ -67,7 +68,7 @@ struct GifArtwork: View {
                 if let image {
                     Image(decorative: image, scale: 1)
                         .resizable()
-                        .scaledToFit()
+                        .aspectRatio(contentMode: contentMode)
                 } else if failed {
                     Image(systemName: "photo.badge.exclamationmark")
                         .foregroundStyle(Theme.muted)
@@ -75,6 +76,7 @@ struct GifArtwork: View {
                     ProgressView()
                 }
             }
+            .clipped()
             .task(id: request) { await load(request) }
     }
 

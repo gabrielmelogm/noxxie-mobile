@@ -16,6 +16,7 @@ struct MessageActionsDrawer: View {
     let onAction: (MessageAction) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @State private var showsReactions = false
 
     private static let quickReactions = ["👍", "❤️", "😂", "😮", "😢"]
@@ -62,9 +63,9 @@ struct MessageActionsDrawer: View {
                     Image(systemName: "chevron.backward")
                         .frame(width: 44, height: 44)
                 }
-                .accessibilityLabel("Voltar às ações da mensagem")
+                .accessibilityLabel(Text(settingsString("Voltar às ações da mensagem", locale: locale)))
             }
-            Text(showsReactions ? "Reagir à mensagem" : "Ações da mensagem")
+            SettingsText(showsReactions ? "Reagir à mensagem" : "Ações da mensagem")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
@@ -76,7 +77,7 @@ struct MessageActionsDrawer: View {
                     .foregroundStyle(Theme.muted)
                     .frame(width: 44, height: 44)
             }
-            .accessibilityLabel("Fechar")
+            .accessibilityLabel(Text(settingsString("Fechar", locale: locale)))
         }
         .buttonStyle(.plain)
         .padding(.leading, showsReactions ? 6 : 16)
@@ -98,7 +99,7 @@ struct MessageActionsDrawer: View {
                     .background(Theme.raised, in: .rect(cornerRadius: 12))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Mais reações")
+            .accessibilityLabel(Text(settingsString("Mais reações", locale: locale)))
         }
     }
 
@@ -112,7 +113,7 @@ struct MessageActionsDrawer: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Theme.brand : .clear))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(selected ? "Remover reação \(emoji)" : "Reagir com \(emoji)")
+        .accessibilityLabel(Text(String(format: settingsString(selected ? "Remover reação %@" : "Reagir com %@", locale: locale), emoji)))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -136,7 +137,7 @@ struct MessageActionsDrawer: View {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .frame(width: 22)
-                Text(title)
+                SettingsText(title)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14)

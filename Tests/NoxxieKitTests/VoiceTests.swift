@@ -76,6 +76,10 @@ import Testing
         #expect(state["screen"] as? Bool == false)
         #expect(state["camera"] as? Bool == false)
 
+        let cameraState = try object(.voiceState(muted: true, deafened: false, camera: true))
+        #expect(cameraState["camera"] as? Bool == true)
+        #expect(cameraState["screen"] as? Bool == false)
+
         let signal = try object(.voiceSignal(peerId: "p", data: SignalPayload(description: .init(type: "answer", sdp: "x"))))
         #expect(signal["type"] as? String == "voice.signal")
         let data = try #require(signal["data"] as? [String: Any])

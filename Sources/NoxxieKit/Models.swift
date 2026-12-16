@@ -13,6 +13,8 @@ public struct User: Codable, Hashable, Identifiable, Sendable {
     public var avatar: String?
     public var avatarSource: String?
     public var avatarStill: String?
+    public var bannerGif: String?
+    public var bannerStill: String?
     /// Nome de usuário no Discord de quem só existe em mensagens importadas.
     public var discord: String?
     /// Conta apagada: o id vira o UUID nulo.

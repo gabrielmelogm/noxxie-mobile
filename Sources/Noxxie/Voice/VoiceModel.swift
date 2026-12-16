@@ -6,7 +6,7 @@ import Observation
 
 /// A chamada de voz: entra e sai das salas, negocia uma conexão WebRTC com
 /// cada pessoa (malha P2P, como o desktop) e recebe as telas e câmeras dos
-/// outros. O iPhone manda só o microfone.
+/// outros. O iPhone envia o microfone e a câmera quando ela está ligada.
 ///
 /// O protocolo é o de `apps/desktop/src/lib/voice.ts`: a API só repassa a
 /// sinalização (`voice.signal`) e diz quem está na sala (`voice.participants`).
@@ -36,7 +36,14 @@ final class VoiceModel {
     private(set) var deafened = false
     /// A moderação silenciou nosso microfone neste servidor.
     private(set) var serverMuted = false
-    private(set) var speakerOn = true
+    private(set) var speakerOn = UserDefaults.standard.object(forKey: "voice.speaker") as? Bool ?? true
+    private(set) var microphones: [AVAudioSessionPortDescription] = []
+    private(set) var microphoneName = "iPhone"
+    private(set) var outputName = "Alto-falante"
+    private(set) var audioPreferences = VoiceAudioPreferences.load()
+    private(set) var localCamera: CallCamera?
+    private(set) var startingCamera = false
+    private(set) var cameraPreferences = CameraPreferences.current
     /// Nosso id na chamada.
     private(set) var peerId: String?
     /// Quem está em cada sala de voz, por canal (para a lista de canais).
@@ -69,12 +76,38 @@ final class VoiceModel {
 
     func name(of peerId: String) -> String { participant(peerId)?.user.name ?? "alguém" }
 
+    /// Salas de voz de um servidor com alguém dentro, a mais cheia primeiro.
+    func liveRooms(serverId: String) -> [(channelId: String, people: [VoiceParticipant])] {
+        rooms
+            .filter { roomServers[$0.key] == serverId && !$0.value.isEmpty }
+            .map { (channelId: $0.key, people: $0.value) }
+            .sorted { ($0.people.count, $1.channelId) > ($1.people.count, $0.channelId) }
+    }
+
+    /// Chama alguém para a sala em que você está (`voice.ring`). A pessoa
+    /// precisa ser do servidor da sala; se não puder, a API avisa.
+    func ring(_ user: User) {
+        guard inCall else { return }
+        send(.voiceRing(userId: user.id))
+        notice = "Chamando \(user.name) para a sala…"
+    }
+
+    /// A sala de voz em que alguém está agora, se o app sabe.
+    func room(of userId: String) -> String? {
+        rooms.first { $0.value.contains { $0.user.id == userId } }?.key
+    }
+
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private var roomServers: [String: String] = [:]
     @ObservationIgnored private var peers: [String: Peer] = [:]
     @ObservationIgnored private var iceServers: [RTCIceServer] = []
     @ObservationIgnored private var localTrack: RTCAudioTrack?
     @ObservationIgnored private var localStreamId = ""
+    @ObservationIgnored private var preferredMicrophone = UserDefaults.standard.string(forKey: "voice.preferredMicrophone")
+    @ObservationIgnored private var routeChanges: Task<Void, Never>?
+    @ObservationIgnored private var interruptions: Task<Void, Never>?
+    @ObservationIgnored private var cameraTask: Task<Void, Never>?
+    private static let cameraStreamId = "noxxie-camera"
     /// Entramos na sala (`voice.joined`) com este `peerId`.
     @ObservationIgnored private var joined = false
     /// Quando o realtime caiu no meio da chamada.
@@ -91,11 +124,13 @@ final class VoiceModel {
     @ObservationIgnored private let outbox: AsyncStream<RealtimeCommand>.Continuation
     @ObservationIgnored private var sender: Task<Void, Never>?
 
+    private static let audioDevice = VoiceAudioDevice()
     @ObservationIgnored private static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
         return RTCPeerConnectionFactory(
             encoderFactory: RTCDefaultVideoEncoderFactory(),
-            decoderFactory: RTCDefaultVideoDecoderFactory()
+            decoderFactory: RTCDefaultVideoDecoderFactory(),
+            audioDevice: audioDevice
         )
     }()
 
@@ -106,6 +141,23 @@ final class VoiceModel {
             for await command in stream {
                 guard let realtime = self?.app?.realtime else { continue }
                 await realtime.send(command)
+            }
+        }
+        routeChanges = Task { [weak self] in
+            for await _ in NotificationCenter.default.notifications(named: AVAudioSession.routeChangeNotification) {
+                self?.refreshRoutes()
+            }
+        }
+        interruptions = Task { [weak self] in
+            for await (type, options) in NotificationCenter.default.notifications(named: AVAudioSession.interruptionNotification).map({
+                ($0.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                 $0.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            }) {
+                guard let self, inCall, type == AVAudioSession.InterruptionType.ended.rawValue,
+                      AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume)
+                else { continue }
+                try? configureAudio()
+                Self.audioDevice.resumeAfterInterruption()
             }
         }
     }
@@ -146,13 +198,21 @@ final class VoiceModel {
             return
         }
         iceServers = servers.map { RTCIceServer(urlStrings: $0.urls, username: $0.username, credential: $0.credential) }
-        configureAudio()
-        let source = Self.factory.audioSource(with: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil))
+        do {
+            try configureAudio()
+        } catch {
+            teardown()
+            notice = "Não foi possível preparar o áudio da chamada."
+            return
+        }
+        let source = Self.factory.audioSource(with: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: [
+            "googEchoCancellation": "false", "googAutoGainControl": "false", "googNoiseSuppression": "false",
+        ]))
         let track = Self.factory.audioTrack(with: source, trackId: "audio-\(UUID().uuidString.lowercased())")
         localStreamId = "voice-\(UUID().uuidString.lowercased())"
         localTrack = track
         applyMic()
-        send(.voiceJoin(channelId: channel.id, muted: muted || deafened, deafened: deafened, resume: false))
+        send(.voiceJoin(channelId: channel.id, muted: microphoneMuted, deafened: deafened, resume: false))
         startDeadline()
     }
 
@@ -165,6 +225,7 @@ final class VoiceModel {
     /// Esquece a chamada localmente (a API já sabe ou vai saber).
     private func teardown() {
         generation += 1
+        stopCamera()
         for peer in peers.values { peer.close() }
         peers = [:]
         localTrack?.isEnabled = false
@@ -223,20 +284,100 @@ final class VoiceModel {
     }
 
     func toggleSpeaker() {
-        speakerOn.toggle()
-        let session = RTCAudioSession.sharedInstance()
-        session.lockForConfiguration()
-        try? session.overrideOutputAudioPort(speakerOn ? .speaker : .none)
-        session.unlockForConfiguration()
+        selectOutput(speaker: !speakerOn)
+    }
+
+    private var microphoneMuted: Bool { muted || deafened }
+
+    func updateAudioPreferences(_ preferences: VoiceAudioPreferences) {
+        audioPreferences = preferences
+        preferences.save()
+        Self.audioDevice.update(preferences)
     }
 
     private func sendState() {
         guard joined else { return }
-        send(.voiceState(muted: muted || deafened, deafened: deafened))
+        send(.voiceState(muted: microphoneMuted, deafened: deafened, camera: localCamera != nil))
+    }
+
+    func makeCamera() -> CallCamera { CallCamera(factory: Self.factory) }
+
+    func toggleCamera() {
+        if localCamera != nil || startingCamera {
+            stopCamera()
+            sendState()
+        } else if joined {
+            startCamera()
+        }
+    }
+
+    func suspendCamera() {
+        guard localCamera != nil || startingCamera else { return }
+        stopCamera()
+        sendState()
+    }
+
+    func refreshCameraSettings() {
+        let oldPosition = cameraPreferences.position
+        cameraPreferences = .current
+        if localCamera != nil || startingCamera, oldPosition != cameraPreferences.position {
+            stopCamera()
+            sendState()
+            startCamera()
+        } else {
+            localCamera?.configure(cameraPreferences.useInCalls ? cameraPreferences.effect : .none)
+        }
+    }
+
+    private func startCamera() {
+        guard joined, !startingCamera else { return }
+        cameraPreferences = .current
+        startingCamera = true
+        let camera = makeCamera()
+        let position = cameraPreferences.position
+        cameraTask = Task { [weak self] in
+            do {
+                try await camera.start(position: position)
+                guard let self, joined, !Task.isCancelled else {
+                    camera.stop()
+                    return
+                }
+                camera.configure(cameraPreferences.useInCalls ? cameraPreferences.effect : .none)
+                localCamera = camera
+                startingCamera = false
+                for peer in peers.values { attachCamera(camera, to: peer) }
+                sendState()
+            } catch {
+                camera.stop()
+                guard let self, !Task.isCancelled else { return }
+                startingCamera = false
+                notice = error is CameraError && AVCaptureDevice.authorizationStatus(for: .video) == .denied
+                    ? "Permita o acesso à câmera nos Ajustes do iPhone."
+                    : "Não foi possível ligar a câmera."
+            }
+        }
+    }
+
+    private func stopCamera() {
+        cameraTask?.cancel()
+        cameraTask = nil
+        startingCamera = false
+        localCamera?.stop()
+        localCamera = nil
+        for peer in peers.values {
+            if let sender = peer.cameraSender {
+                _ = peer.pc.removeTrack(sender)
+                peer.cameraSender = nil
+            }
+        }
+    }
+
+    private func attachCamera(_ camera: CallCamera, to peer: Peer) {
+        peer.cameraSender = peer.pc.add(camera.track, streamIds: [Self.cameraStreamId])
     }
 
     private func applyMic() {
-        localTrack?.isEnabled = !(muted || deafened || serverMuted)
+        localTrack?.isEnabled = !(microphoneMuted || serverMuted)
     }
 
     /// Voz de cada um (fora quem a moderação silenciou) e o som de uma tela:
@@ -325,6 +466,9 @@ final class VoiceModel {
             }
         case let .voiceRingEnded(callerId, _, channelId):
             if ring?.caller.id == callerId, ring?.channelId == channelId { ring = nil }
+        case let .error(operation, message) where operation == "voice.ring":
+            // Sem permissão, a pessoa não está no servidor, já foi chamada há pouco…
+            notice = message
         default:
             break
         }
@@ -335,7 +479,7 @@ final class VoiceModel {
     private func realtimeReady() {
         guard let channel else { return }
         if joined, let droppedAt, Date().timeIntervalSince(droppedAt) <= VoiceProtocol.resumeWindow {
-            send(.voiceJoin(channelId: channel.id, muted: muted || deafened, deafened: deafened, resume: true))
+            send(.voiceJoin(channelId: channel.id, muted: microphoneMuted, deafened: deafened, resume: true))
             graceUntil = Date().addingTimeInterval(20)
             return
         }
@@ -345,7 +489,7 @@ final class VoiceModel {
         joined = false
         droppedAt = nil
         status = .connecting
-        send(.voiceJoin(channelId: channel.id, muted: muted || deafened, deafened: deafened, resume: false))
+        send(.voiceJoin(channelId: channel.id, muted: microphoneMuted, deafened: deafened, resume: false))
     }
 
     private func joinedRoom(peerId: String, participants list: [VoiceParticipant]) {
@@ -363,7 +507,7 @@ final class VoiceModel {
         if let channel { rooms[channel.id] = list }
         participantsChanged(list)
         // A API nova só sabe que entramos: repassa microfone e som.
-        if resumed { sendState() }
+        if resumed || localCamera != nil { sendState() }
         startMeter()
     }
 
@@ -438,6 +582,7 @@ final class VoiceModel {
         let peer = Peer(id: id, pc: pc, delegate: delegate)
         peers[id] = peer
         peer.sender = pc.add(localTrack, streamIds: [localStreamId])
+        if let localCamera { attachCamera(localCamera, to: peer) }
     }
 
     private func removePeer(_ id: String) {
@@ -452,6 +597,7 @@ final class VoiceModel {
     func negotiationNeeded(peerId id: String) {
         guard let peer = peers[id], let me = peerId else { return }
         let pc = peer.pc
+        guard pc.signalingState == .stable, !peer.makingOffer else { return }
         // Uma oferta inicial por par: quem tem o id menor.
         if pc.remoteDescription == nil && !VoiceProtocol.makesInitialOffer(me: me, peer: id) { return }
         // Já marcado aqui: uma oferta que chegue antes da nossa sair vê a colisão.
@@ -474,7 +620,8 @@ final class VoiceModel {
     private func sendDescription(_ peer: Peer) {
         guard let local = peer.pc.localDescription else { return }
         let description = SignalPayload.Description(type: RTCSessionDescription.string(for: local.type), sdp: local.sdp)
-        send(.voiceSignal(peerId: peer.id, data: SignalPayload(description: description)))
+        let streams: [String: VideoSource]? = peer.cameraSender == nil ? nil : [Self.cameraStreamId: .camera]
+        send(.voiceSignal(peerId: peer.id, data: SignalPayload(description: description, streams: streams)))
     }
 
     func localCandidate(_ candidate: SignalPayload.Candidate, peerId id: String) {
@@ -634,24 +781,82 @@ final class VoiceModel {
 
     // MARK: - Áudio do aparelho
 
-    private func configureAudio() {
-        let config = RTCAudioSessionConfiguration.webRTC()
-        config.category = AVAudioSession.Category.playAndRecord.rawValue
-        config.mode = AVAudioSession.Mode.voiceChat.rawValue
-        // 0x4: `.allowBluetooth`, que o SDK novo renomeou para `.allowBluetoothHFP` (iOS 26+).
-        config.categoryOptions = [AVAudioSession.CategoryOptions(rawValue: 0x4), .defaultToSpeaker]
-        RTCAudioSessionConfiguration.setWebRTC(config)
-        let session = RTCAudioSession.sharedInstance()
-        session.lockForConfiguration()
-        try? session.setConfiguration(config, active: true)
-        if !speakerOn { try? session.overrideOutputAudioPort(.none) }
-        session.unlockForConfiguration()
+    func refreshRoutes() {
+        let session = AVAudioSession.sharedInstance()
+        microphones = session.availableInputs ?? []
+        microphoneName = session.currentRoute.inputs.first?.portName ?? "iPhone"
+        let output = session.currentRoute.outputs.first
+        switch output?.portType {
+        case .builtInReceiver: outputName = "Receptor do iPhone"
+        case .builtInSpeaker, nil: outputName = speakerOn ? "Alto-falante" : "Receptor do iPhone"
+        default: outputName = output?.portName ?? "Alto-falante"
+        }
     }
 
-    private func deactivateAudio() {
-        let session = RTCAudioSession.sharedInstance()
-        session.lockForConfiguration()
-        try? session.setActive(false)
-        session.unlockForConfiguration()
+    func prepareRoutePicker() {
+        if !inCall {
+            try? setAudioCategory()
+        }
+        refreshRoutes()
+    }
+
+    func selectMicrophone(_ port: AVAudioSessionPortDescription?) {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            if port?.portType != .builtInMic {
+                try session.overrideOutputAudioPort(.none)
+            }
+            try session.setPreferredInput(port)
+            preferredMicrophone = port?.uid
+            UserDefaults.standard.set(preferredMicrophone, forKey: "voice.preferredMicrophone")
+            refreshRoutes()
+        } catch {
+            notice = "Não foi possível selecionar esse dispositivo de áudio."
+        }
+    }
+
+    func selectOutput(speaker: Bool) {
+        let previous = speakerOn
+        speakerOn = speaker
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try setAudioCategory()
+            try session.overrideOutputAudioPort(speaker ? .speaker : .none)
+            if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
+                try session.setPreferredInput(builtIn)
+                preferredMicrophone = builtIn.uid
+                UserDefaults.standard.set(builtIn.uid, forKey: "voice.preferredMicrophone")
+            }
+            UserDefaults.standard.set(speaker, forKey: "voice.speaker")
+            refreshRoutes()
+        } catch {
+            speakerOn = previous
+            notice = "Não foi possível selecionar esse dispositivo de áudio."
+        }
+    }
+
+    private func configureAudio(mode: AVAudioSession.Mode = .voiceChat) throws {
+        let session = AVAudioSession.sharedInstance()
+        try setAudioCategory(mode: mode)
+        try session.setActive(true)
+        if let preferred = session.availableInputs?.first(where: { $0.uid == preferredMicrophone }) {
+            try? session.setPreferredInput(preferred)
+        }
+        refreshRoutes()
+    }
+
+    func configureMicrophoneTest() throws {
+        try configureAudio(mode: .default)
+    }
+
+    private func setAudioCategory(mode: AVAudioSession.Mode = .voiceChat) throws {
+        // 0x4: `.allowBluetooth`, que o SDK novo renomeou para `.allowBluetoothHFP` (iOS 26+).
+        var options = AVAudioSession.CategoryOptions(rawValue: 0x4)
+        if speakerOn { options.insert(.defaultToSpeaker) }
+        try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: mode, options: options)
+    }
+
+    func deactivateAudio() {
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
