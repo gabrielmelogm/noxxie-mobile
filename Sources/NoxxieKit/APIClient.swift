@@ -72,11 +72,15 @@ public actor APIClient {
     private var trendingGifs: (page: GifPage, expires: ContinuousClock.Instant)?
 
     public init(baseURL: URL = APIClient.production, token: String? = nil) {
+        self.init(baseURL: baseURL, token: token, configuration: .default)
+    }
+
+    /// Os testes passam uma configuração com `protocolClasses` falsos.
+    init(baseURL: URL, token: String?, configuration: URLSessionConfiguration) {
         self.baseURL = baseURL
         self.token = token
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 20
-        self.session = URLSession(configuration: config)
+        configuration.timeoutIntervalForRequest = 20
+        self.session = URLSession(configuration: configuration)
     }
 
     public func setToken(_ token: String?) {
@@ -140,6 +144,14 @@ public actor APIClient {
     public func updateProfile(_ changes: ProfileChanges) async throws -> User {
         try await send("PATCH", "/me", body: changes)
     }
+
+    /// Ativa o Pro grátis da versão beta e devolve a própria conta. Com o
+    /// beta encerrado, a API responde 409 (`APIError.server`).
+    public func startProTrial() async throws -> User {
+        try await send("POST", Self.proTrialPath)
+    }
+
+    static let proTrialPath = "/me/pro/trial"
 
     /// Limites dos planos e preço do Pro (configuração remota).
     public func config() async throws -> AppConfig { try await send("GET", "/config") }

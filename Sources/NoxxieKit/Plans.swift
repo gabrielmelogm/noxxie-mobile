@@ -72,17 +72,20 @@ public struct Pricing: Codable, Hashable, Sendable {
     public var currency: String
     public var periodDays: Int
     public var checkoutAvailable: Bool
+    /// Pro grátis enquanto durar a versão beta (`POST /me/pro/trial`).
+    public var betaFree: Bool
 
-    public init(priceCents: Int, currency: String, periodDays: Int, checkoutAvailable: Bool) {
+    public init(priceCents: Int, currency: String, periodDays: Int, checkoutAvailable: Bool, betaFree: Bool = true) {
         self.priceCents = priceCents
         self.currency = currency
         self.periodDays = periodDays
         self.checkoutAvailable = checkoutAvailable
+        self.betaFree = betaFree
     }
 
     public static let defaults = Pricing(priceCents: 500, currency: "BRL", periodDays: 30, checkoutAvailable: false)
 
-    enum CodingKeys: String, CodingKey { case priceCents, currency, periodDays, checkoutAvailable }
+    enum CodingKeys: String, CodingKey { case priceCents, currency, periodDays, checkoutAvailable, betaFree }
 
     /// Campo que falta fica com o padrão.
     public init(from decoder: Decoder) throws {
@@ -92,6 +95,7 @@ public struct Pricing: Codable, Hashable, Sendable {
         currency = try c.decodeIfPresent(String.self, forKey: .currency) ?? fallback.currency
         periodDays = try c.decodeIfPresent(Int.self, forKey: .periodDays) ?? fallback.periodDays
         checkoutAvailable = try c.decodeIfPresent(Bool.self, forKey: .checkoutAvailable) ?? fallback.checkoutAvailable
+        betaFree = try c.decodeIfPresent(Bool.self, forKey: .betaFree) ?? fallback.betaFree
     }
 
     /// "R$ 5,00" (com espaço comum, não o inseparável do formatador).
@@ -136,6 +140,9 @@ public enum ProBadgePlace: String, Codable, CaseIterable, Hashable, Sendable {
 extension User {
     /// Plano em vigor da própria conta (servidor antigo: grátis).
     public var isPro: Bool { plan == .pro }
+
+    /// Pro ativado de graça durante a versão beta (`proSource == "beta"`).
+    public var hasBetaPro: Bool { isPro && proSource == "beta" }
 
     /// Lugares escolhidos para o selo. Sem o campo (servidor antigo), só o perfil.
     public var badgePlaces: [ProBadgePlace] {

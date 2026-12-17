@@ -34,6 +34,8 @@ public struct User: Codable, Hashable, Identifiable, Sendable {
     public var proUntil: Date?
     /// Só na própria conta: quando o Pro foi concedido.
     public var proSince: Date?
+    /// Só na própria conta, com Pro ativo: `beta` (grátis durante o beta) ou `admin`.
+    public var proSource: String?
     /// Só na própria conta: mostrar o selo Pro.
     public var showProBadge: Bool?
     /// Só na própria conta: limites do plano em vigor.

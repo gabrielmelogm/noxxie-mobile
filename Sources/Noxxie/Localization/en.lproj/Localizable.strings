@@ -359,5 +359,11 @@
 "Assinado em %@" = "Subscribed on %@";
 "renova em %@ (%lld dias após a contratação). Se cancelar, você continua Pro até lá." = "renews on %@ (%lld days after subscribing). If you cancel, you stay Pro until then.";
 "Sem data para acabar." = "No end date.";
+"Experimente grátis" = "Try it free";
+"O noxxie Pro fica grátis enquanto durar a versão beta do app." = "noxxie Pro is free for as long as the app is in beta.";
+"Depois do beta, %@ %@." = "After the beta, %@ %@.";
+"Grátis durante o beta" = "Free during the beta";
+"Ativado em %@." = "Activated on %@.";
+"Grátis enquanto durar a versão beta do app." = "Free for as long as the app is in beta.";
 "Bom dia! Entro na sala às 10h." = "Good morning! I'll join the room at 10.";
 "Lista de pessoas" = "Member list";

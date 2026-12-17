@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 @testable import NoxxieKit
 
@@ -110,4 +113,80 @@ import Testing
             return
         }
     }
+
+    @Test func betaFreeDefaultsToOn() throws {
+        // Config antiga, sem o campo: o Pro grátis do beta vale.
+        let old = try decoder.decode(Pricing.self, from: Data(#"{"priceCents":500}"#.utf8))
+        #expect(old.betaFree)
+        #expect(Pricing.defaults.betaFree && AppConfig().pricing.betaFree)
+        let off = try decoder.decode(AppConfig.self, from: Data(#"{"pricing":{"betaFree":false}}"#.utf8))
+        #expect(!off.pricing.betaFree)
+        #expect(off.pricing.priceCents == 500)
+    }
+
+    @Test func decodesTheProSource() throws {
+        let beta = try decoder.decode(User.self, from: Data(#"{"id":"a1","name":"Ana","plan":"pro","proSource":"beta"}"#.utf8))
+        #expect(beta.proSource == "beta" && beta.hasBetaPro)
+        let admin = try decoder.decode(User.self, from: Data(#"{"id":"a1","name":"Ana","plan":"pro","proSource":"admin"}"#.utf8))
+        #expect(admin.isPro && !admin.hasBetaPro)
+        let old = try decoder.decode(User.self, from: Data(#"{"id":"a1","name":"Ana","plan":"pro"}"#.utf8))
+        #expect(old.proSource == nil && !old.hasBetaPro)
+        // Pro vencido não conta como Pro do beta.
+        let expired = try decoder.decode(User.self, from: Data(#"{"id":"a1","name":"Ana","plan":"free","proSource":"beta"}"#.utf8))
+        #expect(!expired.hasBetaPro)
+    }
+
+    @Test func startsTheBetaTrial() async throws {
+        let api = APIClient(baseURL: URL(string: "https://trial.test/api")!, token: "t0k",
+                            configuration: StubURLProtocol.configuration())
+        StubURLProtocol.respond(status: 200, body: #"{"id":"a1","name":"Ana","plan":"pro","proSource":"beta"}"#)
+        let user = try await api.startProTrial()
+        #expect(user.hasBetaPro)
+        let request = try #require(StubURLProtocol.lastRequest)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "https://trial.test/api/me/pro/trial")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t0k")
+        #expect(request.httpBody == nil && request.httpBodyStream == nil)
+
+        StubURLProtocol.respond(status: 409, body: #"{"error":"O Pro grátis da versão beta terminou."}"#)
+        await #expect(throws: APIError.server(status: 409, message: "O Pro grátis da versão beta terminou.")) {
+            try await api.startProTrial()
+        }
+    }
+}
+
+/// Responde às requisições de `trial.test` sem rede.
+final class StubURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var response: (status: Int, body: Data) = (200, Data())
+    nonisolated(unsafe) private static var captured: URLRequest?
+
+    static func configuration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        return config
+    }
+
+    static func respond(status: Int, body: String) {
+        lock.withLock { response = (status, Data(body.utf8)) }
+    }
+
+    static var lastRequest: URLRequest? { lock.withLock { captured } }
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "trial.test" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let (status, body) = Self.lock.withLock {
+            Self.captured = request
+            return Self.response
+        }
+        let http = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
+                                   headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

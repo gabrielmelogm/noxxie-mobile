@@ -87,6 +87,8 @@ struct ProPaywallView: View {
     /// Quem já é Pro vai para a tela do selo.
     var onShowBadge: (() -> Void)?
     @State private var comingSoon = false
+    @State private var startingTrial = false
+    @State private var trialError: String?
 
     var body: some View {
         let plans = app.config.plans
@@ -137,6 +139,32 @@ struct ProPaywallView: View {
         } message: {
             SettingsText("A assinatura chega em breve.")
         }
+        .alert(settingsString("noxxie Pro", locale: locale), isPresented: Binding(
+            get: { trialError != nil },
+            set: { if !$0 { trialError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(trialError ?? "")
+        }
+    }
+
+    /// Ativa o Pro grátis do beta e, dando certo, mostra a tela do selo.
+    private func startTrial() {
+        guard !startingTrial else { return }
+        startingTrial = true
+        Task {
+            defer { startingTrial = false }
+            do {
+                try await app.startProTrial()
+                if let onShowBadge { onShowBadge() } else { dismiss() }
+            } catch is CancellationError {
+            } catch APIError.unauthorized {
+                dismiss()
+            } catch {
+                trialError = error.localizedDescription
+            }
+        }
     }
 
     private var footer: some View {
@@ -146,6 +174,18 @@ struct ProPaywallView: View {
                 FilledButton(title: "Você já assina o noxxie Pro", symbol: "checkmark.seal.fill") {
                     if let onShowBadge { onShowBadge() } else { dismiss() }
                 }
+            } else if pricing.betaFree {
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsText("O noxxie Pro fica grátis enquanto durar a versão beta do app.")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                    Text(String(format: settingsString("Depois do beta, %@ %@.", locale: locale),
+                                pricing.formattedPrice(locale: locale), ProCopy.period(pricing, locale: locale)))
+                        .font(.caption)
+                        .foregroundStyle(Theme.inkSubtle)
+                }
+                .padding(.horizontal, 4)
+                FilledButton(title: "Experimente grátis", busy: startingTrial) { startTrial() }
             } else {
                 (Text(verbatim: pricing.formattedPrice(locale: locale)).font(.title3.bold()).foregroundColor(.white)
                  + Text(verbatim: " " + ProCopy.period(pricing, locale: locale) + " · " + settingsString("cancele quando quiser", locale: locale))
@@ -268,18 +308,25 @@ struct ProBadgeSettingsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsGroup("Assinatura") {
                         SettingsRow("Plano") {
-                            Text(verbatim: app.config.pricing.formattedPrice(locale: locale) + " "
-                                 + ProCopy.period(app.config.pricing, locale: locale))
-                                .foregroundStyle(Theme.muted)
-                        }
-                        SettingsDivider()
-                        Button { comingSoon = true } label: {
-                            SettingsRow("Gerenciar assinatura") {
-                                SettingsText("Em breve").foregroundStyle(Theme.muted)
+                            if me.hasBetaPro {
+                                SettingsText("Grátis durante o beta").foregroundStyle(Theme.muted)
+                            } else {
+                                Text(verbatim: app.config.pricing.formattedPrice(locale: locale) + " "
+                                     + ProCopy.period(app.config.pricing, locale: locale))
+                                    .foregroundStyle(Theme.muted)
                             }
                         }
-                        .buttonStyle(.plain)
                         SettingsDivider()
+                        // O Pro do beta não tem assinatura para gerenciar.
+                        if !me.hasBetaPro {
+                            Button { comingSoon = true } label: {
+                                SettingsRow("Gerenciar assinatura") {
+                                    SettingsText("Em breve").foregroundStyle(Theme.muted)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            SettingsDivider()
+                        }
                         Button { showingPaywall = true } label: {
                             SettingsRow("Ver o que o Pro inclui") { SettingsChevron() }
                                 .foregroundStyle(Theme.brand)
@@ -313,6 +360,11 @@ struct ProBadgeSettingsView: View {
 
     /// "Assinado em … · renova em … (30 dias após a contratação). Se cancelar, …"
     private func dates(_ me: User) -> String {
+        if me.hasBetaPro {
+            let free = settingsString("Grátis enquanto durar a versão beta do app.", locale: locale)
+            guard let since = me.proSince else { return free }
+            return String(format: settingsString("Ativado em %@.", locale: locale), ProCopy.date(since, locale: locale)) + " " + free
+        }
         var parts: [String] = []
         if let since = me.proSince {
             parts.append(String(format: settingsString("Assinado em %@", locale: locale), ProCopy.date(since, locale: locale)))
