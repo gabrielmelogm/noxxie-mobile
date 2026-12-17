@@ -18,13 +18,16 @@ public struct ProfileChanges: Encodable, Equatable, Sendable {
     public var avatarGif: Media?
     public var bannerGif: Media?
     public var language: InterfaceLanguage?
+    public var showProBadge: Bool?
+    /// Enviado sem repetir e na ordem fixa da API.
+    public var proBadgeIn: [ProBadgePlace]?
 
     public init() {}
 
     public var isEmpty: Bool { self == Self() }
 
     private enum CodingKeys: String, CodingKey {
-        case name, pronouns, bio, banner, avatarGif, bannerGif, language
+        case name, pronouns, bio, banner, avatarGif, bannerGif, language, showProBadge, proBadgeIn
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -39,6 +42,10 @@ public struct ProfileChanges: Encodable, Equatable, Sendable {
             case .remove: try fields.encodeNil(forKey: key)
             case nil: break
             }
+        }
+        try fields.encodeIfPresent(showProBadge, forKey: .showProBadge)
+        if let proBadgeIn {
+            try fields.encode(ProBadgePlace.normalized(proBadgeIn), forKey: .proBadgeIn)
         }
         if let language {
             if language == .system {

@@ -28,6 +28,8 @@ final class AppModel {
     /// Erro de uma ação, mostrado num alerta.
     var alert: String?
     var discordLoginEnabled = false
+    /// Limites dos planos e preço do Pro (`GET /config`). Sem carregar, os padrões.
+    var config = AppConfig()
     private(set) var provider: Provider?
     private(set) var language = InterfaceLanguage(rawValue: UserDefaults.standard.string(forKey: "interfaceLanguage") ?? "") ?? .system
     private(set) var presence = PresenceStatus(rawValue: UserDefaults.standard.string(forKey: "presence") ?? "") ?? .online
@@ -50,6 +52,8 @@ final class AppModel {
     @ObservationIgnored private var readyBefore = false
     @ObservationIgnored private var sessionID = UUID()
     @ObservationIgnored private var endingSession = false
+    /// Última mudança do selo: só a resposta dela vale.
+    @ObservationIgnored private var badgeRevision = 0
 
     init() {
         realtime = RealtimeClient(url: api.realtimeURL)
@@ -143,6 +147,7 @@ final class AppModel {
         conversations = []
         friends = FriendList()
         unread = [:]
+        config = AppConfig()
         chats = [:]
         readyBefore = false
         if tab == .profile { tab = .servers }
@@ -176,6 +181,77 @@ final class AppModel {
         }
     }
 
+    /// Mostra ou esconde o selo Pro, ou muda onde ele aparece. Muda na hora e
+    /// volta ao que o servidor tem se der errado.
+    func setProBadge(show: Bool? = nil, places: [ProBadgePlace]? = nil) {
+        guard var updated = me else { return }
+        let previous = updated
+        var changes = ProfileChanges()
+        if let show {
+            updated.showProBadge = show
+            changes.showProBadge = show
+        }
+        if let places {
+            let ordered = ProBadgePlace.normalized(places)
+            updated.proBadgeIn = ordered.map(\.rawValue)
+            changes.proBadgeIn = ordered
+        }
+        guard !changes.isEmpty else { return }
+        me = updated
+        badgeRevision += 1
+        let revision = badgeRevision
+        let sessionID = self.sessionID
+        Task {
+            do {
+                let user = try await api.updateProfile(changes)
+                guard sessionID == self.sessionID, revision == badgeRevision else { return }
+                applyOwnProfile(user)
+            } catch APIError.unauthorized {
+                if sessionID == self.sessionID { await endSession() }
+            } catch {
+                guard sessionID == self.sessionID, revision == badgeRevision else { return }
+                alert = error.localizedDescription
+                if let user = try? await api.me(), sessionID == self.sessionID, revision == badgeRevision {
+                    applyOwnProfile(user)
+                } else if sessionID == self.sessionID, revision == badgeRevision {
+                    me = previous
+                }
+            }
+        }
+    }
+
+    /// Ativa o Pro grátis da versão beta. Com o beta encerrado (409), recarrega
+    /// a configuração para a tela sair do "Experimente grátis" e repassa o erro.
+    func startProTrial() async throws {
+        let sessionID = self.sessionID
+        do {
+            let user = try await api.startProTrial()
+            guard sessionID == self.sessionID else { throw CancellationError() }
+            applyOwnProfile(user)
+        } catch APIError.unauthorized {
+            if sessionID == self.sessionID { await endSession() }
+            throw APIError.unauthorized
+        } catch let error as APIError {
+            if case .server(status: 409, _) = error { await loadConfig() }
+            throw error
+        }
+    }
+
+    /// Recarrega a própria conta (plano, limites, selo).
+    func reloadMe() async {
+        let sessionID = self.sessionID
+        guard let user = try? await api.me(), sessionID == self.sessionID, phase == .signedIn else { return }
+        applyOwnProfile(user)
+    }
+
+    /// Carrega a configuração remota. Falha em silêncio: servidor antigo não tem
+    /// `/config` e as telas usam os padrões.
+    func loadConfig() async {
+        let sessionID = self.sessionID
+        guard let value = try? await api.config(), sessionID == self.sessionID else { return }
+        config = value
+    }
+
     private func applyOwnProfile(_ user: User) {
         me = user
         language = InterfaceLanguage(rawValue: user.language ?? "") ?? .system
@@ -193,6 +269,7 @@ final class AppModel {
         if let value = await conversations { self.conversations = value }
         if let value = await friends { self.friends = value }
         if let value = await reads { unread = Dictionary(value.map { ($0.channelId, $0) }, uniquingKeysWith: { a, _ in a }) }
+        await loadConfig()
     }
 
     func loadChannels(serverId: String) async {
@@ -332,13 +409,28 @@ final class AppModel {
         case .friendsChanged:
             Task { await reloadFriends() }
         case .userUpdated(let user):
-            if user.id == me?.id {
-                // `user.updated` não traz o e-mail nem o idioma.
+            if user.id == me?.id, let me {
+                // `user.updated` é o perfil público: o e-mail, o idioma e o
+                // plano ficam como estão.
                 var updated = user
-                updated.email = me?.email
-                updated.language = me?.language
-                me = updated
+                updated.email = me.email
+                updated.language = me.language
+                updated.plan = me.plan
+                updated.proUntil = me.proUntil
+                updated.proSince = me.proSince
+                updated.showProBadge = me.showProBadge
+                updated.limits = me.limits
+                updated.admin = me.admin
+                updated.proBadgeIn = me.proBadgeIn
+                self.me = updated
             }
+        case .configUpdated:
+            Task {
+                await reloadMe()
+                await loadConfig()
+            }
+        case .planUpdated:
+            Task { await reloadMe() }
 
         case .channelCreated(let channel), .channelUpdated(let channel):
             guard let serverId = channel.serverId else { break }
