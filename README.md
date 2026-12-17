@@ -22,6 +22,10 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
 - Entrar em servidores por link ou código de convite, criar servidores, convidar pessoas
   (link com validade e limite de usos, ou direto para amigos por mensagem), adicionar amigos
   pelo nome e chamar alguém para a sala de voz em que você está
+- noxxie Pro em **Você**: o paywall com a tabela Grátis × Pro e o preço vindos de `GET /config`,
+  e, para quem é Pro, a tela do selo (mostrar ou esconder, onde aparece e a assinatura). O selo
+  aparece no perfil e ao lado do nome nas mensagens. Ainda sem cobrança: "Assinar" e
+  "Restaurar compra" só avisam que a assinatura chega em breve (o Pro é concedido pelo admin)
 - Telas em Liquid Glass seguindo o protótipo do iPhone, com o gesto de deslizar da borda para
   voltar em todas as telas
 

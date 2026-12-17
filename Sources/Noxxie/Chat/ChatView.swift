@@ -410,10 +410,17 @@ struct MessageRow: View {
     private var authorName: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(message.author.name).font(.subheadline.bold())
+            if showsProBadge { ProBadge(size: 9) }
             if message.discordId != nil {
                 Text("Discord").font(.caption2).foregroundStyle(Theme.muted)
             }
         }
+    }
+
+    /// Selo Pro ao lado do nome. Na própria mensagem vale a escolha da conta.
+    private var showsProBadge: Bool {
+        if let me = app.me, message.author.id == me.id { return me.showsProBadge(in: .messages) }
+        return message.author.showsProBadge(in: .messages)
     }
 
     private var timestamp: some View {

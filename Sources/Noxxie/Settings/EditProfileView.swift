@@ -40,7 +40,7 @@ struct EditProfileView: View {
         var id: Self { self }
     }
 
-    private static let colors: [(key: String, title: String, color: Color)] = [
+    static let colors: [(key: String, title: String, color: Color)] = [
         ("brand", "Lima", Theme.brand), ("green", "Verde", Color(hex: 0x3BA55D)),
         ("amber", "Âmbar", Color(hex: 0xF0B232)), ("red", "Vermelho", Color(hex: 0xED4245)),
         ("graphite", "Grafite", Color(hex: 0x414141)),

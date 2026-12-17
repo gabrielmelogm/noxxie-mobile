@@ -23,6 +23,24 @@ public struct User: Codable, Hashable, Identifiable, Sendable {
     public var email: String?
     public var language: String?
 
+    // Plano Pro. Tudo opcional: servidores antigos não mandam.
+    /// Selo visível: a pessoa é Pro e escolheu mostrar (omitido nos outros casos).
+    public var pro: Bool?
+    /// Lugares do selo (`profile`, `messages`, `members`), só com `pro` ou na própria conta.
+    public var proBadgeIn: [String]?
+    /// Só na própria conta: plano em vigor (Pro vencido volta a ser grátis).
+    public var plan: PlanName?
+    /// Só na própria conta: fim do Pro, ou `nil` sem data para acabar.
+    public var proUntil: Date?
+    /// Só na própria conta: quando o Pro foi concedido.
+    public var proSince: Date?
+    /// Só na própria conta: mostrar o selo Pro.
+    public var showProBadge: Bool?
+    /// Só na própria conta: limites do plano em vigor.
+    public var limits: PlanLimits?
+    /// Só na própria conta.
+    public var admin: Bool?
+
     public init(id: String, name: String, avatar: String? = nil, email: String? = nil) {
         self.id = id
         self.name = name

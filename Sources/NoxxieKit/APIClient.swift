@@ -141,6 +141,9 @@ public actor APIClient {
         try await send("PATCH", "/me", body: changes)
     }
 
+    /// Limites dos planos e preço do Pro (configuração remota).
+    public func config() async throws -> AppConfig { try await send("GET", "/config") }
+
     public func deleteAccount() async throws {
         try await sendEmpty("DELETE", "/me")
     }

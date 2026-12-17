@@ -11,10 +11,11 @@ struct SettingsView: View {
     @State private var savingLanguage = false
     @State private var languageError: String?
     @AppStorage(CameraPreferences.effectKey) private var cameraEffect = CameraEffect.none
+    @State private var showingPaywall = false
     @FocusState private var searching: Bool
 
     private enum Page: Hashable {
-        case account, profile, notifications, voice, camera
+        case account, profile, notifications, voice, camera, pro
     }
 
     var body: some View {
@@ -25,7 +26,10 @@ struct SettingsView: View {
                         HStack(spacing: 12) {
                             AvatarView(user: me, size: 69, status: app.presence)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(me.name).font(.title3.bold())
+                                HStack(spacing: 8) {
+                                    Text(me.name).font(.title3.bold())
+                                    if me.showsProBadge(in: .profile) { ProBadge(size: 10) }
+                                }
                                 if let pronouns = me.pronouns, !pronouns.isEmpty {
                                     Text(pronouns).font(.caption).foregroundStyle(Theme.muted)
                                 }
@@ -41,6 +45,18 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .padding(.bottom, 8)
                 }
+                if matches("noxxie Pro", "Pro", "Assinatura", "Selo Pro", "Plano") {
+                    SettingsGroup {
+                        Button(action: openPro) {
+                            SettingsRow("noxxie Pro", subtitle: app.me?.isPro == true ? "Seu selo e sua assinatura" : "Tela em alta e salas maiores",
+                                        icon: "sparkles", highlighted: true) {
+                                ProBadge(size: 10)
+                                SettingsChevron()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
                 accountGroup
                 if matches("Voz e vídeo", "Microfone", "Som", "Sensibilidade")
                     || matches("Fundo da câmera", "Desfoque", "Imagem") {
@@ -55,7 +71,7 @@ struct SettingsView: View {
                     }
                 }
                 if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   !matches("Editar perfil", "Nome", "Pronomes", "Avatar", "Banner", "Conta", "E-mail", "Login",
+                   !matches("noxxie Pro", "Pro", "Assinatura", "Selo Pro", "Plano", "Editar perfil", "Nome", "Pronomes", "Avatar", "Banner", "Conta", "E-mail", "Login",
                             "Excluir conta", "Notificações", "Avisos", "Idiomas", "Idioma", "Voz e vídeo", "Microfone",
                             "Som", "Sensibilidade", "Fundo da câmera", "Desfoque", "Imagem") {
                     SettingsText("Nenhuma configuração encontrada.").foregroundStyle(Theme.muted)
@@ -72,9 +88,22 @@ struct SettingsView: View {
                 case .notifications: NotificationSettingsView()
                 case .voice: VoiceSettingsView()
                 case .camera: CameraSettingsView()
+                case .pro: ProBadgeSettingsView()
                 }
             }
         }
+        .fullScreenCover(isPresented: $showingPaywall) {
+            ProPaywallView(onShowBadge: {
+                showingPaywall = false
+                open(.pro)
+            })
+        }
+    }
+
+    /// Quem assina vai para a tela do selo; os outros veem o paywall.
+    private func openPro() {
+        searching = false
+        if app.me?.isPro == true { open(.pro) } else { showingPaywall = true }
     }
 
     @ViewBuilder
