@@ -27,7 +27,7 @@ class LoginService : Service() {
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, "login")
             .setSmallIcon(R.drawable.ic_mono)
-            .setContentTitle("Entrando no noxxie")
+            .setContentTitle("Entrando no Noxxie")
             .setContentText("Conclua o login no navegador.")
             .setContentIntent(open)
             .build()

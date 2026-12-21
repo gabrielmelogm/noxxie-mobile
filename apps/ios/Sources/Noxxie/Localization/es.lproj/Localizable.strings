@@ -256,7 +256,7 @@
 "Link ou código de convite" = "Enlace o código de invitación";
 "app.noxxie.io/?invite=… ou código" = "app.noxxie.io/?invite=… o código";
 "Cole o link que te mandaram ou só o código dele." = "Pega el enlace que te enviaron o solo su código.";
-"Esse texto não parece um convite do noxxie." = "Eso no parece una invitación de noxxie.";
+"Esse texto não parece um convite do Noxxie." = "Eso no parece una invitación de Noxxie.";
 "Convite encontrado" = "Invitación encontrada";
 "Abrir servidor" = "Abrir servidor";
 "Entrar no servidor" = "Entrar al servidor";
@@ -297,10 +297,10 @@
 "Sem link" = "Sin enlace";
 "Copiado" = "Copiado";
 "Copiar" = "Copiar";
-"Entra no %@ comigo no noxxie" = "Únete a %@ conmigo en noxxie";
+"Entra no %@ comigo no Noxxie" = "Únete a %@ conmigo en Noxxie";
 "Compartilhar link" = "Compartir enlace";
 "Convidar amigos" = "Invitar amigos";
-"Quando tiver amigos no noxxie, dá para convidar por aqui." = "Cuando tengas amigos en noxxie, podrás invitarlos desde aquí.";
+"Quando tiver amigos no Noxxie, dá para convidar por aqui." = "Cuando tengas amigos en Noxxie, podrás invitarlos desde aquí.";
 "Buscar amigos" = "Buscar amigos";
 "Todos os seus amigos já estão no servidor." = "Todos tus amigos ya están en el servidor.";
 "Nenhum amigo com esse nome." = "Ningún amigo con ese nombre.";
@@ -319,7 +319,7 @@
 "Ela/dela e ele/dele" = "Ella y él";
 "Qualquer pronome" = "Cualquier pronombre";
 
-/* noxxie Pro */
+/* Noxxie Pro */
 "Seu selo e sua assinatura" = "Tu insignia y tu suscripción";
 "Tela em alta e salas maiores" = "Pantalla en alta y salas más grandes";
 "Assinatura" = "Suscripción";
@@ -341,9 +341,9 @@
 "Sem o Pro, toda tela compartilhada fica em até %lldp e fixa em %lld fps." = "Sin Pro, toda pantalla compartida queda en hasta %lldp y fija en %lld fps.";
 "Restaurar compra" = "Restaurar compra";
 "A assinatura chega em breve." = "La suscripción llega pronto.";
-"Você já assina o noxxie Pro" = "Ya tienes noxxie Pro";
+"Você já assina o Noxxie Pro" = "Ya tienes Noxxie Pro";
 "cancele quando quiser" = "cancela cuando quieras";
-"Assinar noxxie Pro" = "Suscribirse a noxxie Pro";
+"Assinar Noxxie Pro" = "Suscribirse a Noxxie Pro";
 "Recurso" = "Función";
 "Grátis" = "Gratis";
 "Como os outros veem você" = "Cómo te ven los demás";
@@ -360,7 +360,7 @@
 "renova em %@ (%lld dias após a contratação). Se cancelar, você continua Pro até lá." = "se renueva el %@ (%lld días después de suscribirte). Si cancelas, sigues siendo Pro hasta entonces.";
 "Sem data para acabar." = "Sin fecha de fin.";
 "Experimente grátis" = "Pruébalo gratis";
-"O noxxie Pro fica grátis enquanto durar a versão beta do app." = "noxxie Pro es gratis mientras dure la versión beta de la app.";
+"O Noxxie Pro fica grátis enquanto durar a versão beta do app." = "Noxxie Pro es gratis mientras dure la versión beta de la app.";
 "Depois do beta, %@ %@." = "Después de la beta, %@ %@.";
 "Grátis durante o beta" = "Gratis durante la beta";
 "Ativado em %@." = "Activado el %@.";

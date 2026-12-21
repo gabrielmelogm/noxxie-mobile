@@ -125,9 +125,9 @@ class BrowserLogin(private val context: Context, private val store: Store) {
             Content-Type: text/html; charset=utf-8
             Connection: close
 
-            <!doctype html><meta name="viewport" content="width=device-width"><title>noxxie</title>
+            <!doctype html><meta name="viewport" content="width=device-width"><title>Noxxie</title>
             <body style="margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:24px;font:600 18px sans-serif;background:#1b1b1b;color:#f5f5f2">
-            Login concluído.<a href="noxxie://login" style="padding:16px 28px;border-radius:99px;background:#d4f542;color:#1b1b1b;text-decoration:none">Voltar para o noxxie</a>
+            Login concluído.<a href="noxxie://login" style="padding:16px 28px;border-radius:99px;background:#d4f542;color:#1b1b1b;text-decoration:none">Voltar para o Noxxie</a>
             <script>location.href = "noxxie://login"</script>
         """.trimIndent().replace("\n", "\r\n")
     }

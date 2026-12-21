@@ -31,7 +31,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// Telas do noxxie Pro (`AndroidPro` e `AndroidProProfile` do protótipo). Sem cobrança
+// Telas do Noxxie Pro (`AndroidPro` e `AndroidProProfile` do protótipo). Sem cobrança
 // por ora: no beta o Pro é grátis (`POST /me/pro/trial`); fora dele, o botão avisa
 // que a assinatura vem aí. Os números vêm da configuração remota (`store.config`).
 
@@ -73,13 +73,13 @@ fun ProScreen() {
                         if (activated) TextButton({ nav.popBackStack() }, Modifier.fillMaxWidth().height(48.dp)) { Text("Agora não", color = MaterialTheme.colorScheme.onSurface) }
                     }
                     pricing.betaFree -> {
-                        Text("O noxxie Pro fica grátis enquanto durar a versão beta do app.", Modifier.fillMaxWidth(), MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                        Text("O Noxxie Pro fica grátis enquanto durar a versão beta do app.", Modifier.fillMaxWidth(), MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                         Text("Depois do beta, ${pricing.formattedPrice()} ${pricing.period}.", Modifier.fillMaxWidth(), noxxie.subtle, fontSize = 13.sp, textAlign = TextAlign.Center)
                         FillButton("Experimente grátis", Modifier.height(56.dp), busy = task.busy) { task { store.startProTrial(); activated = true } }
                     }
                     else -> {
                         Text(buildPrice(pricing), Modifier.fillMaxWidth(), MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, textAlign = TextAlign.Center)
-                        FillButton("Assinar noxxie Pro", Modifier.height(56.dp)) { comingSoon = true }
+                        FillButton("Assinar Noxxie Pro", Modifier.height(56.dp)) { comingSoon = true }
                     }
                 }
             }
@@ -91,7 +91,7 @@ fun ProScreen() {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Mark(44.dp)
-                        Text("noxxie", fontSize = 38.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold)
+                        Text("Noxxie", fontSize = 38.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold)
                         ProBadge(14.sp)
                     }
                     if (pro && activated) {
@@ -120,7 +120,7 @@ fun ProScreen() {
             }
         }
     }
-    if (comingSoon) AlertDialog({ comingSoon = false }, { TextButton({ comingSoon = false }) { Text("OK") } }, title = { Text("noxxie Pro") }, text = { Text("A assinatura chega em breve.") })
+    if (comingSoon) AlertDialog({ comingSoon = false }, { TextButton({ comingSoon = false }) { Text("OK") } }, title = { Text("Noxxie Pro") }, text = { Text("A assinatura chega em breve.") })
 }
 
 private fun buildPrice(pricing: Pricing) = "${pricing.formattedPrice()} ${pricing.period} · cancele quando quiser"
@@ -156,7 +156,7 @@ private fun Comparison(plans: Plans) {
     }
 }
 
-/** "noxxie Pro" de quem assina: prévia do selo, onde ele aparece e a assinatura. */
+/** "Noxxie Pro" de quem assina: prévia do selo, onde ele aparece e a assinatura. */
 @Composable
 fun ProBadgeScreen() {
     val store = LocalStore.current
@@ -166,7 +166,7 @@ fun ProBadgeScreen() {
     LaunchedEffect(Unit) { store.loadConfig() }
     val pricing = store.config.pricing
     val show = me.showProBadge != false
-    Screen("noxxie Pro") {
+    Screen("Noxxie Pro") {
         Scrolling(spacing = 8.dp) {
             Group("Como os outros veem você", if (!show) "Ninguém vê que você é Pro. Os recursos continuam funcionando normalmente." else null) {
                 Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp)) {
@@ -219,7 +219,7 @@ fun ProBadgeScreen() {
             }
         }
     }
-    if (comingSoon) AlertDialog({ comingSoon = false }, { TextButton({ comingSoon = false }) { Text("OK") } }, title = { Text("noxxie Pro") }, text = { Text("A assinatura chega em breve.") })
+    if (comingSoon) AlertDialog({ comingSoon = false }, { TextButton({ comingSoon = false }) { Text("OK") } }, title = { Text("Noxxie Pro") }, text = { Text("A assinatura chega em breve.") })
 }
 
 private val DATE = DateTimeFormatter.ofPattern("d 'de' MMM 'de' yyyy", Locale.forLanguageTag("pt-BR"))

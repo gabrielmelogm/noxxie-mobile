@@ -1,4 +1,4 @@
-# noxxie para Android: mapa
+# Noxxie para Android: mapa
 
 Base: [`gabrielmelogm/noxxie`](https://github.com/gabrielmelogm/noxxie), commit `133eb98` (15/12/2026).
 O app Android é mais um cliente da mesma API: mesmas contas, servidores e canais do desktop.
@@ -7,7 +7,7 @@ O app Android é mais um cliente da mesma API: mesmas contas, servidores e canai
 
 `:api` é um módulo Kotlin puro (sem Android), com testes que rodam na JVM:
 
-| Arquivo | Conteúdo | Origem no noxxie |
+| Arquivo | Conteúdo | Origem no Noxxie |
 |---|---|---|
 | `Models.kt` | Tipos da API | `packages/shared/src/index.ts` |
 | `NoxxieApi.kt` | Rotas HTTP, upload e erros | `apps/desktop/src/lib/api.ts`, `files.ts` |
@@ -121,6 +121,6 @@ Chamada direta entre duas pessoas não existe na API: só em salas de servidores
 
 ## Antes de publicar
 
-- O repositório do noxxie não tem licença. Combine com o autor o uso do nome, da marca e da API de produção.
-- Para desenvolver, suba a API local (`npm run services:up` no noxxie) e passe outra `baseUrl` ao `NoxxieApi`.
+- O repositório do Noxxie não tem licença. Combine com o autor o uso do nome, da marca e da API de produção.
+- Para desenvolver, suba a API local (`npm run services:up` no Noxxie) e passe outra `baseUrl` ao `NoxxieApi`.
   No emulador, o computador é `10.0.2.2`.

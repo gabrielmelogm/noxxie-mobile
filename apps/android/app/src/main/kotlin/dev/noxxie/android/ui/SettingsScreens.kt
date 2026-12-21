@@ -98,7 +98,7 @@ private fun SettingsHome(modifier: Modifier, large: Boolean) {
                 ListRow(minHeight = 68.dp, vertical = 10.dp, onClick = { nav.navigate(if (pro) ProBadgeRoute else ProRoute) }) {
                     ProBadge(13.sp)
                     RowText(
-                        if (pro) "noxxie Pro" else if (pricing.betaFree) "Experimente o noxxie Pro" else "Assinar noxxie Pro",
+                        if (pro) "Noxxie Pro" else if (pricing.betaFree) "Experimente o Noxxie Pro" else "Assinar Noxxie Pro",
                         if (pro) "Selo no perfil e assinatura" else "Tela em ${store.config.plans.pro.screenMaxHeight}p e ${store.config.plans.pro.screenMaxFps} fps, ${PlanText.storage(store.config.plans.pro.storageBytes)} na nuvem, salas de até ${store.config.plans.pro.roomCapacity}",
                         weight = FontWeight.Bold,
                     )
@@ -149,7 +149,7 @@ private val Pages = listOf(
         Page("Seus arquivos", "Espaço usado na nuvem", Icons.Rounded.Folder, Files, "nuvem espaço armazenamento"),
     ),
     "Servidores" to listOf(
-        Page("Instâncias", "Servidores noxxie e contas", Icons.Rounded.Dns, Instances, "self-hosted endereço") { LocalStore.current.prefs.instances.size.toString() },
+        Page("Instâncias", "Servidores Noxxie e contas", Icons.Rounded.Dns, Instances, "self-hosted endereço") { LocalStore.current.prefs.instances.size.toString() },
         Page("Sobre", "Versão do app", Icons.Rounded.Info, About, "versão"),
     ),
     )
@@ -259,7 +259,7 @@ fun NotificationsScreen() {
             }
             Group("No Android", when (store.pushReady) {
                 true -> "Mensagens, chamadas e entradas em salas avisam também com o app fechado."
-                false -> "Este servidor do noxxie ainda não envia notificações com o app fechado."
+                false -> "Este servidor do Noxxie ainda não envia notificações com o app fechado."
                 null -> null
             }) {
                 Item("Configurações de notificação", if (allowed) "Permitidas" else "Bloqueadas", Icons.Rounded.Notifications, chevron = true) { context.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)) }
@@ -345,7 +345,7 @@ fun InstancesScreen() {
     var removing by remember { mutableStateOf<dev.noxxie.android.data.Instance?>(null) }
     Screen("Instâncias") {
         Scrolling {
-            Text("Cada instância é um servidor noxxie com contas próprias. Suas contas ficam guardadas neste aparelho.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Cada instância é um servidor Noxxie com contas próprias. Suas contas ficam guardadas neste aparelho.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             store.prefs.instances.forEach { item ->
                 val current = item.url == store.prefs.currentUrl
                 Group {
@@ -400,11 +400,11 @@ fun DiscordScreen() {
         val account = data.account
         fun change(next: DiscordAccount, block: suspend () -> Unit) = task { block(); shown = data.copy(account = next) }
         when {
-            !data.enabled -> Empty(Icons.Rounded.CloudOff, "Discord indisponível", "A integração com o Discord não está configurada neste servidor do noxxie.")
+            !data.enabled -> Empty(Icons.Rounded.CloudOff, "Discord indisponível", "A integração com o Discord não está configurada neste servidor do Noxxie.")
             account == null -> Empty(Icons.Rounded.Link, "Conecte o Discord", "Mostre aqui o que você está jogando, ouvindo ou assistindo, e traga seus servidores.") { BrandButton("Conectar conta do Discord", busy = task.busy) { task { links.openUri(store.api.linkDiscord()) } } }
             else -> Scrolling {
                 Group { Item(account.displayName ?: account.username, account.username, Icons.Rounded.AccountCircle, trailing = { Tag("Conectada", noxxie.successSoft, noxxie.successText) }) }
-                Group(footer = when { !account.shareActivity -> "Sua atividade do Discord não aparece para ninguém aqui."; !data.presence -> "O noxxie não está recebendo atividades do Discord agora."; !account.presenceSeen -> "Ainda não vimos sua atividade."; else -> "Quem está nos seus servidores vê isso no seu perfil." }) {
+                Group(footer = when { !account.shareActivity -> "Sua atividade do Discord não aparece para ninguém aqui."; !data.presence -> "O Noxxie não está recebendo atividades do Discord agora."; !account.presenceSeen -> "Ainda não vimos sua atividade."; else -> "Quem está nos seus servidores vê isso no seu perfil." }) {
                     Toggle("Mostrar minha atividade", "O jogo, a música ou o vídeo do seu status do Discord.", Icons.Rounded.SportsEsports, account.shareActivity, !task.busy) { change(account.copy(shareActivity = it)) { store.api.updateDiscord(shareActivity = it) } }
                     Toggle("Usar minha foto do Discord", icon = Icons.Rounded.Face, checked = account.useAvatar, enabled = !task.busy) { change(account.copy(useAvatar = it)) { store.api.updateDiscord(useAvatar = it) } }
                 }
@@ -459,7 +459,7 @@ fun AboutScreen() {
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
     Screen("Sobre") {
         Scrolling {
-            Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) { Mark(80.dp); Text("noxxie", style = MaterialTheme.typography.displaySmall); Text("Versão $version", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) { Mark(80.dp); Text("Noxxie", style = MaterialTheme.typography.displaySmall); Text("Versão $version", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Group { Item("Servidor", store.prefs.current.host, Icons.Rounded.Dns); Item("Android", "${Build.VERSION.RELEASE} · ${Build.MODEL}", Icons.Rounded.PhoneAndroid) }
         }
     }

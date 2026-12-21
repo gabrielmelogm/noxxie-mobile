@@ -12,7 +12,7 @@ struct LoginView: View {
                 Spacer()
                 NoxxieLogo(size: 88)
                 VStack(spacing: 8) {
-                    Text("noxxie").font(.largeTitle.bold())
+                    Text("Noxxie").font(.largeTitle.bold())
                     SettingsText("Converse com seus amigos e servidores.")
                         .foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center)

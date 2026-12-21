@@ -21,7 +21,7 @@ import kotlinx.serialization.Serializable
 
 enum class ThemeMode(val label: String) { SYSTEM("Igual ao sistema"), LIGHT("Claro"), DARK("Escuro") }
 
-/** Um servidor noxxie (o oficial ou um self-hosted), cada um com a própria conta. */
+/** Um servidor Noxxie (o oficial ou um self-hosted), cada um com a própria conta. */
 @Serializable
 data class Instance(val url: String, val account: String? = null, val sealedToken: String? = null) {
     val host get() = url.substringAfter("://").substringBefore('/').removePrefix("api.")

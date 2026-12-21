@@ -96,7 +96,7 @@ final class LoopbackServer {
 
     private static let donePage = """
     <!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-    <title>noxxie</title><body style="font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;background:#1b1b1b;color:#fff">
-    <p>Pronto! Pode voltar ao noxxie.</p></body>
+    <title>Noxxie</title><body style="font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;background:#1b1b1b;color:#fff">
+    <p>Pronto! Pode voltar ao Noxxie.</p></body>
     """
 }

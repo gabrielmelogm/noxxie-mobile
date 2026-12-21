@@ -25,7 +25,7 @@
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
-        android:label="noxxie"
+        android:label="Noxxie"
         android:supportsRtl="true"
         android:theme="@style/Theme.Noxxie.Starting">
         <activity

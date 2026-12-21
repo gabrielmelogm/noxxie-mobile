@@ -183,7 +183,7 @@ class CameraBackground(private val prefs: Prefs) : VideoProcessor {
     }
 
     companion object {
-        val SCENES = linkedMapOf("office" to "Escritório", "beach" to "Praia", "sunset" to "Pôr do sol", "noxxie" to "noxxie")
+        val SCENES = linkedMapOf("office" to "Escritório", "beach" to "Praia", "sunset" to "Pôr do sol", "noxxie" to "Noxxie")
 
         /** Também desenha as miniaturas da tela de configuração. */
         fun paintScene(canvas: Canvas, name: String, w: Float, h: Float) {
