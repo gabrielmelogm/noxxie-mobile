@@ -37,9 +37,13 @@ jobs:
 
       - uses: actions/cache@v6
         with:
-          path: apps/ios/.build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/ios/Package.swift', 'apps/ios/Package.resolved') }}
-          restore-keys: swiftpm-${{ runner.os }}-
+          # Os módulos pré-compilados guardam o caminho absoluto do checkout: ficam fora do cache,
+          # e o nome do repositório entra na chave (o cache antigo era de noxxie-ios).
+          path: |
+            apps/ios/.build
+            !apps/ios/.build/out/ModuleCache.noindex
+          key: swiftpm-${{ runner.os }}-${{ github.repository }}-${{ hashFiles('apps/ios/Package.swift', 'apps/ios/Package.resolved') }}
+          restore-keys: swiftpm-${{ runner.os }}-${{ github.repository }}-
 
       - name: Testes
         run: swift test --parallel
