@@ -312,7 +312,7 @@ fun ImportDiscordScreen() {
     Screen("Importar do Discord") {
         val data = status ?: return@Screen Loading()
         when {
-            !data.enabled -> Empty(Icons.Rounded.CloudOff, "Discord indisponível", "A integração com o Discord não está configurada neste servidor do noxxie.")
+            !data.enabled -> Empty(Icons.Rounded.CloudOff, "Discord indisponível", "A integração com o Discord não está configurada neste servidor do Noxxie.")
             data.account?.canListGuilds != true -> Empty(Icons.Rounded.Link, if (data.account == null) "Conecte sua conta do Discord" else "Reconecte o Discord", "Assim vemos os servidores que você gerencia.") {
                 BrandButton("Continuar no navegador", busy = task.busy) { task { links.openUri(store.api.linkDiscord()) } }
             }
@@ -320,7 +320,7 @@ fun ImportDiscordScreen() {
                 val guilds = rememberLoaded(Unit) { store.api.discordGuilds() }.value ?: return@Screen Loading()
                 if (guilds.isEmpty()) return@Screen Empty(Icons.Rounded.Dns, "Nenhum servidor para importar", "Você precisa gerenciar um servidor no Discord.")
                 Scrolling {
-                    Text("Nome, ícone e canais viram um servidor novo no noxxie.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Nome, ícone e canais viram um servidor novo no Noxxie.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Group {
                         guilds.forEach { guild ->
                             Item(guild.name, if (guild.importedServerId != null) "Já importado" else null, leading = { ServerIcon(guild.name, guild.icon, 44.dp) }, trailing = {

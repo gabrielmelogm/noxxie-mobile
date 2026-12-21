@@ -1,6 +1,6 @@
 # noxxie-mobile
 
-Clientes nativos do [noxxie](https://github.com/gabrielmelogm/noxxie) para celular. Os dois
+Clientes nativos do [Noxxie](https://github.com/gabrielmelogm/noxxie) para celular. Os dois
 falam com a mesma API do desktop: mesmas contas, servidores, canais e salas de voz.
 
 | App | Pasta | Stack | Detalhes |

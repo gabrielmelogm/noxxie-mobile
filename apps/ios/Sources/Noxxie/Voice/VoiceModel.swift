@@ -197,7 +197,7 @@ final class VoiceModel {
         guard await AVAudioApplication.requestRecordPermission() else {
             guard generation == self.generation else { return }
             teardown()
-            notice = "O noxxie precisa do microfone para entrar em chamadas. Permita em Ajustes > Privacidade > Microfone."
+            notice = "O Noxxie precisa do microfone para entrar em chamadas. Permita em Ajustes > Privacidade > Microfone."
             return
         }
         guard generation == self.generation else { return }

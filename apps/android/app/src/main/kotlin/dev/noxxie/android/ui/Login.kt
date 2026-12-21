@@ -53,7 +53,7 @@ fun Login() {
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(88.dp))
         Mark(96.dp)
-        Text("noxxie", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.displaySmall)
+        Text("Noxxie", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.displaySmall)
         Text("Converse por texto e voz com as pessoas dos seus servidores.", Modifier.padding(top = 12.dp).widthIn(max = 300.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(56.dp))
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
@@ -83,16 +83,16 @@ fun Login() {
     }
 }
 
-/** Confere se o endereço responde como um noxxie antes de salvar. */
+/** Confere se o endereço responde como um Noxxie antes de salvar. */
 @Composable
 fun AddInstance(onAdded: (Instance) -> Unit) {
     val store = LocalStore.current
     val task = rememberTask()
     var address by rememberSaveable { mutableStateOf("") }
     OutlinedTextField(
-        address, { address = it; task.error = null }, Modifier.fillMaxWidth(), label = { Text("Endereço do servidor noxxie") },
+        address, { address = it; task.error = null }, Modifier.fillMaxWidth(), label = { Text("Endereço do servidor Noxxie") },
         placeholder = { Text("chat.suaempresa.com") }, singleLine = true, isError = task.error != null,
-        supportingText = { Text(task.error ?: "A gente confere se é um noxxie antes de salvar.") },
+        supportingText = { Text(task.error ?: "A gente confere se é um Noxxie antes de salvar.") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false), shape = MaterialTheme.shapes.medium,
     )
     BrandButton("Adicionar servidor", Modifier.fillMaxWidth(), address.isNotBlank(), task.busy) {
@@ -101,7 +101,7 @@ fun AddInstance(onAdded: (Instance) -> Unit) {
             val guest = object : SessionStore { override val token = null; override fun expired(token: String) = Unit }
             try { NoxxieApi(url, guest).googleConfig() }
             catch (error: CancellationException) { throw error }
-            catch (_: Exception) { throw IOException("Não encontramos um noxxie nesse endereço.") }
+            catch (_: Exception) { throw IOException("Não encontramos um Noxxie nesse endereço.") }
             val added = Instance(url)
             if (store.prefs.instances.none { it.url == url }) store.prefs.instances += added
             address = ""
@@ -121,9 +121,9 @@ fun DiscordConsent() {
         Spacer(Modifier.height(40.dp))
         Mark(56.dp)
         Text("O que trazer do Discord?", style = MaterialTheme.typography.headlineMedium)
-        Text("Você decide o que aparece no noxxie. Dá para mudar depois em Configurações, Discord.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Você decide o que aparece no Noxxie. Dá para mudar depois em Configurações, Discord.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Group {
-            Toggle("Usar minha foto do Discord", "Sua foto de perfil do Discord vira a sua foto no noxxie.", Icons.Rounded.AccountCircle, photo) { photo = it }
+            Toggle("Usar minha foto do Discord", "Sua foto de perfil do Discord vira a sua foto no Noxxie.", Icons.Rounded.AccountCircle, photo) { photo = it }
             Toggle("Mostrar minha atividade do Discord", "Quem está nos seus servidores vê o jogo, a música ou o vídeo do seu status.", Icons.Rounded.SportsEsports, activity) { activity = it }
         }
         BrandButton("Continuar", Modifier.fillMaxWidth(), busy = task.busy) {

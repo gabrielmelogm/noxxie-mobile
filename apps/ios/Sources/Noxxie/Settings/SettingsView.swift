@@ -45,10 +45,10 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .padding(.bottom, 8)
                 }
-                if matches("noxxie Pro", "Pro", "Assinatura", "Selo Pro", "Plano") {
+                if matches("Noxxie Pro", "Pro", "Assinatura", "Selo Pro", "Plano") {
                     SettingsGroup {
                         Button(action: openPro) {
-                            SettingsRow("noxxie Pro", subtitle: app.me?.isPro == true ? "Seu selo e sua assinatura" : "Tela em alta e salas maiores",
+                            SettingsRow("Noxxie Pro", subtitle: app.me?.isPro == true ? "Seu selo e sua assinatura" : "Tela em alta e salas maiores",
                                         icon: "sparkles", highlighted: true) {
                                 ProBadge(size: 10)
                                 SettingsChevron()
@@ -71,7 +71,7 @@ struct SettingsView: View {
                     }
                 }
                 if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   !matches("noxxie Pro", "Pro", "Assinatura", "Selo Pro", "Plano", "Editar perfil", "Nome", "Pronomes", "Avatar", "Banner", "Conta", "E-mail", "Login",
+                   !matches("Noxxie Pro", "Pro", "Assinatura", "Selo Pro", "Plano", "Editar perfil", "Nome", "Pronomes", "Avatar", "Banner", "Conta", "E-mail", "Login",
                             "Excluir conta", "Notificações", "Avisos", "Idiomas", "Idioma", "Voz e vídeo", "Microfone",
                             "Som", "Sensibilidade", "Fundo da câmera", "Desfoque", "Imagem") {
                     SettingsText("Nenhuma configuração encontrada.").foregroundStyle(Theme.muted)

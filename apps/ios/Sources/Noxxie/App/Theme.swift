@@ -75,7 +75,7 @@ struct NoxxieLogo: View {
             context.stroke(chevron([.init(x: 78, y: 22), .init(x: 50, y: 50), .init(x: 78, y: 78)]), with: .color(Theme.brand), style: style)
         }
         .frame(width: size, height: size)
-        .accessibilityLabel("noxxie")
+        .accessibilityLabel("Noxxie")
     }
 }
 

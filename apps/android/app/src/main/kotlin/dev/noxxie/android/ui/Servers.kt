@@ -353,7 +353,7 @@ fun AddServerScreen(invite: String, create: Boolean) {
                     }
                 }
                 val warning = problem?.let { "Esse convite não existe ou já expirou. Peça um link novo para quem te convidou." }
-                    ?: if (link.isNotBlank() && code == null) "Esse link não parece um convite do noxxie." else null
+                    ?: if (link.isNotBlank() && code == null) "Esse link não parece um convite do Noxxie." else null
                 warning?.let { Text(it, Modifier.padding(horizontal = 0.dp), noxxie.warningText, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold) }
                 found?.let { invite ->
                     Group("Convite encontrado") {

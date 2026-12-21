@@ -180,7 +180,7 @@ struct AddServerSheet: View {
         case .idle:
             GroupFooter(text: link.isEmpty || InviteCode.parse(link) != nil
                         ? "Cole o link que te mandaram ou só o código dele."
-                        : "Esse texto não parece um convite do noxxie.",
+                        : "Esse texto não parece um convite do Noxxie.",
                         color: link.isEmpty || InviteCode.parse(link) != nil ? Theme.inkSubtle : Theme.warningText)
         case .loading:
             ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
@@ -545,7 +545,7 @@ struct InviteSheet: View {
             .frame(minHeight: 48)
             .background(Theme.fill, in: .rect(cornerRadius: 16, style: .continuous))
             if let invite, let url = URL(string: invite.url) {
-                ShareLink(item: url, message: Text(String(format: settingsString("Entra no %@ comigo no noxxie", locale: locale), server.name))) {
+                ShareLink(item: url, message: Text(String(format: settingsString("Entra no %@ comigo no Noxxie", locale: locale), server.name))) {
                     Label(settingsString("Compartilhar link", locale: locale), systemImage: "square.and.arrow.up")
                         .font(.system(size: 17, weight: .semibold))
                         .frame(maxWidth: .infinity)
@@ -588,7 +588,7 @@ struct InviteSheet: View {
             .sorted { $0.user.name.lowercased() < $1.user.name.lowercased() }
         GroupHeader("Convidar amigos")
         if app.friends.friends.isEmpty {
-            GroupFooter(text: "Quando tiver amigos no noxxie, dá para convidar por aqui.")
+            GroupFooter(text: "Quando tiver amigos no Noxxie, dá para convidar por aqui.")
         } else {
             PillSearchField(placeholder: "Buscar amigos", text: $query)
                 .padding(.bottom, 10)

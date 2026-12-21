@@ -1,7 +1,7 @@
 import NoxxieKit
 import SwiftUI
 
-// Telas do noxxie Pro: o paywall (folha de tela cheia) e a tela do selo, só
+// Telas do Noxxie Pro: o paywall (folha de tela cheia) e a tela do selo, só
 // para quem é Pro. Os números vêm da configuração remota (`app.config`).
 
 /// Selo "PRO" na cor da marca.
@@ -65,16 +65,16 @@ enum ProCopy {
     }
 }
 
-/// "noxxie" com o símbolo, como no topo do paywall.
+/// "Noxxie" com o símbolo, como no topo do paywall.
 private struct ProWordmark: View {
     var body: some View {
         HStack(spacing: 10) {
             NoxxieLogo(size: 34)
-            Text(verbatim: "noxxie").font(.system(size: 30, weight: .semibold))
+            Text(verbatim: "Noxxie").font(.system(size: 30, weight: .semibold))
             ProBadge(size: 13)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "noxxie Pro"))
+        .accessibilityLabel(Text(verbatim: "Noxxie Pro"))
     }
 }
 
@@ -134,12 +134,12 @@ struct ProPaywallView: View {
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(.white)
         .task { await app.loadConfig() }
-        .alert(settingsString("noxxie Pro", locale: locale), isPresented: $comingSoon) {
+        .alert(settingsString("Noxxie Pro", locale: locale), isPresented: $comingSoon) {
             Button("OK", role: .cancel) {}
         } message: {
             SettingsText("A assinatura chega em breve.")
         }
-        .alert(settingsString("noxxie Pro", locale: locale), isPresented: Binding(
+        .alert(settingsString("Noxxie Pro", locale: locale), isPresented: Binding(
             get: { trialError != nil },
             set: { if !$0 { trialError = nil } }
         )) {
@@ -171,12 +171,12 @@ struct ProPaywallView: View {
         let pricing = app.config.pricing
         return VStack(alignment: .leading, spacing: 10) {
             if app.me.isPro {
-                FilledButton(title: "Você já assina o noxxie Pro", symbol: "checkmark.seal.fill") {
+                FilledButton(title: "Você já assina o Noxxie Pro", symbol: "checkmark.seal.fill") {
                     if let onShowBadge { onShowBadge() } else { dismiss() }
                 }
             } else if pricing.betaFree {
                 VStack(alignment: .leading, spacing: 4) {
-                    SettingsText("O noxxie Pro fica grátis enquanto durar a versão beta do app.")
+                    SettingsText("O Noxxie Pro fica grátis enquanto durar a versão beta do app.")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                     Text(String(format: settingsString("Depois do beta, %@ %@.", locale: locale),
@@ -192,7 +192,7 @@ struct ProPaywallView: View {
                     .font(.subheadline).foregroundColor(Theme.inkSubtle))
                     .padding(.horizontal, 4)
                 // Sem StoreKit por ora: o botão só avisa que a assinatura vem aí.
-                FilledButton(title: "Assinar noxxie Pro") { comingSoon = true }
+                FilledButton(title: "Assinar Noxxie Pro") { comingSoon = true }
             }
         }
         .padding(.horizontal, 16)
@@ -268,7 +268,7 @@ private struct ComparisonTable: View {
 
 // MARK: - Selo
 
-/// "noxxie Pro" nas configurações de quem assina: prévia do selo, onde ele
+/// "Noxxie Pro" nas configurações de quem assina: prévia do selo, onde ele
 /// aparece e a assinatura.
 struct ProBadgeSettingsView: View {
     @Environment(AppModel.self) private var app
@@ -277,7 +277,7 @@ struct ProBadgeSettingsView: View {
     @State private var comingSoon = false
 
     var body: some View {
-        SettingsPage("noxxie Pro") {
+        SettingsPage("Noxxie Pro") {
             if let me = app.me {
                 VStack(alignment: .leading, spacing: 7) {
                     sectionTitle("Como os outros veem você")
@@ -343,7 +343,7 @@ struct ProBadgeSettingsView: View {
         .fullScreenCover(isPresented: $showingPaywall) {
             ProPaywallView(onShowBadge: { showingPaywall = false })
         }
-        .alert(settingsString("noxxie Pro", locale: locale), isPresented: $comingSoon) {
+        .alert(settingsString("Noxxie Pro", locale: locale), isPresented: $comingSoon) {
             Button("OK", role: .cancel) {}
         } message: {
             SettingsText("A assinatura chega em breve.")

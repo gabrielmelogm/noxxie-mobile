@@ -109,7 +109,7 @@ fun share(context: Context, text: String) = context.startActivity(
     Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null),
 )
 fun copy(context: Context, text: String) =
-    context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("noxxie", text))
+    context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Noxxie", text))
 
 val PresenceStatus.label get() = when (this) {
     PresenceStatus.ONLINE -> "Online"
