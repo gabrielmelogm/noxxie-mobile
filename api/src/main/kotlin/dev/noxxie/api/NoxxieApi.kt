@@ -1,0 +1,350 @@
+package dev.noxxie.api
+
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.add
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** Onde o token fica; no app, use armazenamento cifrado pelo Android Keystore. */
+interface SessionStore {
+    val token: String?
+    /** A API recusou [token]. Só limpe se ele ainda for o token atual. */
+    fun expired(token: String)
+}
+
+/** Resposta de erro da API; [message] já vem em português, pronta para mostrar. */
+class ApiException(
+    val status: Int,
+    message: String,
+    /** Espera pedida num 429, em segundos. */
+    val retryAfter: Int? = null,
+) : IOException(message)
+
+/**
+ * Todas as rotas da API que um cliente usa. As funções lançam [ApiException] quando a API
+ * recusa e [IOException] quando não há conexão.
+ */
+class NoxxieApi(
+    baseUrl: String = DEFAULT_URL,
+    private val session: SessionStore,
+    internal val http: OkHttpClient = OkHttpClient(),
+) {
+    private val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
+    internal val token get() = session.token
+    internal fun expired(token: String) = session.expired(token)
+    internal val realtimeUrl get() = url("realtime")
+
+    // ---- Login e conta ----
+
+    suspend fun googleConfig(): GoogleConfig = get("auth", "google", "config", auth = false)
+    suspend fun googleLogin(input: GoogleLogin): AuthSession = send("POST", input, "auth", "google", auth = false)
+    suspend fun discordAuthEnabled(): Boolean = get<Enabled>("auth", "discord", "config", auth = false).enabled
+    /** Devolve a URL para abrir no navegador. */
+    suspend fun discordAuthStart(input: DiscordLoginStart): String =
+        send<_, Link>("POST", input, "auth", "discord", "start", auth = false).url
+    suspend fun discordLogin(ticket: String): AuthSession =
+        send("POST", json { put("ticket", ticket) }, "auth", "discord", auth = false)
+    suspend fun logout(): Unit = call("POST", "auth", "logout")
+
+    suspend fun me(): User = get("me")
+    /** `language`: `pt-BR`, `en` ou `es`; `Change(null)` segue o sistema. */
+    suspend fun updateProfile(
+        name: String? = null,
+        pronouns: String? = null,
+        bio: String? = null,
+        banner: String? = null,
+        language: Change<String>? = null,
+        avatarGif: Change<GifChoice>? = null,
+        bannerGif: Change<GifChoice>? = null,
+    ): User = send("PATCH", json {
+        name?.let { put("name", it) }
+        pronouns?.let { put("pronouns", it) }
+        bio?.let { put("bio", it) }
+        banner?.let { put("banner", it) }
+        change("language", language)
+        change("avatarGif", avatarGif)
+        change("bannerGif", bannerGif)
+    }, "me")
+    suspend fun exportData(): JsonObject = get("me", "export")
+    /** Recusado enquanto a conta for dona de um servidor com outras pessoas. */
+    suspend fun deleteAccount(): Unit = call("DELETE", "me")
+
+    // ---- Servidores e convites ----
+
+    suspend fun servers(): List<Server> = get("servers")
+    suspend fun createServer(name: String): Invite = send("POST", json { put("name", name) }, "servers")
+    /** `icon`: id de uma imagem enviada com [uploadFile]. */
+    suspend fun updateServer(
+        serverId: String,
+        name: String? = null,
+        description: String? = null,
+        icon: Change<String>? = null,
+    ): Server = send("PATCH", json {
+        name?.let { put("name", it) }
+        description?.let { put("description", it) }
+        change("icon", icon)
+    }, "servers", serverId)
+    suspend fun deleteServer(serverId: String): Unit = call("DELETE", "servers", serverId)
+    suspend fun leaveServer(serverId: String, options: LeaveOptions): Unit =
+        send("POST", options, "servers", serverId, "leave")
+
+    /** O convite da própria pessoa que ainda vale, ou um novo. */
+    suspend fun shareInvite(serverId: String): Invite = get("servers", serverId, "invite")
+    suspend fun invites(serverId: String): List<ServerInvite> = get("servers", serverId, "invites")
+    suspend fun createInvite(serverId: String, options: InviteOptions = InviteOptions()): ServerInvite =
+        send("POST", options, "servers", serverId, "invites")
+    suspend fun revokeInvite(serverId: String, code: String): Unit =
+        call("DELETE", "servers", serverId, "invites", code)
+    /** 404: não existe; 410: expirado ou esgotado. */
+    suspend fun previewInvite(code: String): Invite = get("invites", code)
+    suspend fun joinInvite(code: String): Server = request("POST", listOf("invites", code, "join"), EMPTY)
+
+    // ---- Membros, cargos e banimentos ----
+
+    suspend fun members(serverId: String): List<ServerMember> = get("servers", serverId, "members")
+    suspend fun roles(serverId: String): List<Role> = get("servers", serverId, "roles")
+    suspend fun createRole(
+        serverId: String, name: String? = null, color: Change<Int>? = null, permissions: Long? = null,
+    ): Role = send("POST", role(name, color, permissions), "servers", serverId, "roles")
+    suspend fun updateRole(
+        serverId: String, roleId: String, name: String? = null, color: Change<Int>? = null, permissions: Long? = null,
+    ): Role = send("PATCH", role(name, color, permissions), "servers", serverId, "roles", roleId)
+    suspend fun deleteRole(serverId: String, roleId: String): Unit =
+        call("DELETE", "servers", serverId, "roles", roleId)
+    /** Todos os cargos menos @everyone, do mais alto ao mais baixo. */
+    suspend fun reorderRoles(serverId: String, ids: List<String>): List<Role> =
+        send("PUT", json { putJsonArray("ids") { ids.forEach { add(it) } } }, "servers", serverId, "roles")
+    suspend fun assignRole(serverId: String, userId: String, roleId: String, give: Boolean): ServerMember =
+        request(putOrDelete(give), listOf("servers", serverId, "members", userId, "roles", roleId), bodyIf(give))
+    suspend fun bans(serverId: String): List<Ban> = get("servers", serverId, "bans")
+    suspend fun ban(serverId: String, userId: String, reason: String = ""): Unit =
+        send("PUT", json { put("reason", reason) }, "servers", serverId, "bans", userId)
+    suspend fun unban(serverId: String, userId: String): Unit = call("DELETE", "servers", serverId, "bans", userId)
+
+    // ---- Canais ----
+
+    suspend fun channels(serverId: String): List<Channel> = get("servers", serverId, "channels")
+    suspend fun createChannel(serverId: String, channel: NewChannel): Channel =
+        send("POST", channel, "servers", serverId, "channels")
+    suspend fun renameChannel(channelId: String, name: String): Channel =
+        send("PATCH", json { put("name", name) }, "channels", channelId)
+    suspend fun deleteChannel(channelId: String): Unit = call("DELETE", "channels", channelId)
+    suspend fun channelAccess(channelId: String): ChannelAccess = get("channels", channelId, "access")
+    suspend fun setChannelAccess(channelId: String, access: ChannelAccess): ChannelAccess =
+        send("PUT", access, "channels", channelId, "access")
+    suspend fun muteChannel(channelId: String, duration: MuteDuration): ChannelMuteEntry =
+        send("PUT", mapOf("duration" to duration), "channels", channelId, "mute")
+    suspend fun unmuteChannel(channelId: String): Unit = call("DELETE", "channels", channelId, "mute")
+    suspend fun mutes(): List<ChannelMuteEntry> = get("mutes")
+
+    // ---- Mensagens ----
+
+    /** [before] e [after] são ids de mensagem e não podem ir juntos; [limit] vai até 100. */
+    suspend fun messages(
+        channelId: String, before: String? = null, after: String? = null, limit: Int? = null,
+    ): MessagePage = request(
+        "GET", listOf("channels", channelId, "messages"),
+        query = mapOf("before" to before, "after" to after, "limit" to limit?.toString()),
+    )
+    /** Repetir com o mesmo `clientId` devolve a mesma mensagem: é seguro tentar de novo. */
+    suspend fun sendMessage(channelId: String, message: NewMessage): ChatMessage =
+        send("POST", message, "channels", channelId, "messages")
+    suspend fun editMessage(channelId: String, messageId: String, content: String): ChatMessage =
+        send("PATCH", json { put("content", content) }, "channels", channelId, "messages", messageId)
+    suspend fun deleteMessage(channelId: String, messageId: String): Unit =
+        call("DELETE", "channels", channelId, "messages", messageId)
+    suspend fun react(channelId: String, messageId: String, emoji: String, add: Boolean): List<Reaction> =
+        request(putOrDelete(add), listOf("channels", channelId, "messages", messageId, "reactions", emoji), bodyIf(add))
+    suspend fun pin(channelId: String, messageId: String, pinned: Boolean): ChatMessage =
+        request(putOrDelete(pinned), listOf("channels", channelId, "messages", messageId, "pin"), bodyIf(pinned))
+    suspend fun pins(channelId: String): List<ChatMessage> = get("channels", channelId, "pins")
+    suspend fun reads(): List<ReadState> = get("reads")
+    suspend fun markRead(channelId: String, messageId: String): ReadMark =
+        send("POST", json { put("messageId", messageId) }, "channels", channelId, "read")
+    suspend fun search(q: String, before: String? = null): SearchResults =
+        request("GET", listOf("search"), query = mapOf("q" to q, "before" to before))
+
+    // ---- Arquivos e GIFs ----
+
+    suspend fun files(): FileGallery = get("files")
+    /**
+     * Envia o conteúdo puro (não é multipart), até 15 MB. O [body] precisa saber o próprio
+     * tamanho; para mostrar progresso, conte os bytes em `writeTo`.
+     */
+    suspend fun uploadFile(name: String, body: RequestBody): CloudFile =
+        request("POST", listOf("files"), body, mapOf("name" to name))
+    suspend fun deleteFile(id: String): Unit = call("DELETE", "files", id)
+    /** Sem [q], os mais populares. */
+    suspend fun gifs(q: String? = null, page: Int = 1): GifPage =
+        request("GET", listOf("gifs"), query = mapOf("q" to q?.ifEmpty { null }, "page" to page.toString()))
+
+    /** Resolve as URLs `/api/files/...`; as outras já são absolutas. */
+    fun mediaUrl(url: String): String =
+        if (url.startsWith("/api/")) "$base/${url.removePrefix("/api/")}" else url
+
+    // ---- Conversas e amigos ----
+
+    suspend fun dms(): List<DirectConversation> = get("dms")
+    suspend fun openDm(userId: String): DirectConversation = send("POST", json { put("userId", userId) }, "dms")
+    suspend fun friends(): Friends = get("friends")
+    /** Envia o pedido, ou aceita o da outra pessoa se ela já tinha pedido. */
+    suspend fun addFriend(userId: String): FriendshipResult =
+        send("POST", json { put("userId", userId) }, "friends", "requests")
+    suspend fun acceptFriend(userId: String): FriendshipResult =
+        request("POST", listOf("friends", "requests", userId, "accept"), EMPTY)
+    /** Recusa ou cancela um pedido, ou desfaz a amizade. */
+    suspend fun removeFriend(userId: String): Unit = call("DELETE", "friends", userId)
+    suspend fun profile(userId: String): UserProfile = get("users", userId, "profile")
+    /** Atividade atual por id de usuário. */
+    // ---- Notificações push ----
+
+    /** Dados do Firebase da instância, ou null quando ela não envia notificações. */
+    suspend fun pushConfig(): PushClient? = try {
+        get<PushConfig>("push", "config").fcm
+    } catch (error: ApiException) {
+        // Uma API anterior às notificações do Android.
+        if (error.status == 404) null else throw error
+    }
+    suspend fun registerPush(token: String): Unit = send("PUT", json { put("token", token); put("environment", "fcm") }, "push", "devices")
+    suspend fun unregisterPush(token: String): Unit = call("DELETE", "push", "devices", token)
+
+    suspend fun activities(): Map<String, Activity> = get("activities")
+
+    // ---- Voz ----
+
+    /** Peça antes de cada chamada: as credenciais TURN expiram. */
+    suspend fun voiceConfig(): VoiceConfig = get("voice", "config")
+    suspend fun voiceMute(channelId: String, userId: String, muted: Boolean): Unit =
+        request(putOrDelete(muted), listOf("channels", channelId, "voice", userId, "mute"), bodyIf(muted))
+    suspend fun voiceMove(channelId: String, userId: String, to: String): Unit =
+        send("POST", json { put("channelId", to) }, "channels", channelId, "voice", userId, "move")
+    suspend fun voiceDisconnect(channelId: String, userId: String): Unit =
+        call("DELETE", "channels", channelId, "voice", userId)
+
+    // ---- Discord ----
+
+    suspend fun discord(): DiscordStatus = get("discord")
+    suspend fun linkDiscord(): String = request<Link>("POST", listOf("discord", "link"), EMPTY).url
+    suspend fun discordConsent(useAvatar: Boolean, shareActivity: Boolean): Unit = send("POST", json {
+        put("useAvatar", useAvatar)
+        put("shareActivity", shareActivity)
+    }, "discord", "consent")
+    suspend fun updateDiscord(shareActivity: Boolean? = null, useAvatar: Boolean? = null): Unit =
+        send("PATCH", json {
+            shareActivity?.let { put("shareActivity", it) }
+            useAvatar?.let { put("useAvatar", it) }
+        }, "discord", "account")
+    suspend fun unlinkDiscord(): Unit = call("DELETE", "discord", "account")
+    suspend fun discordGuilds(): List<DiscordGuildOption> = get("discord", "guilds")
+    suspend fun importDiscordGuild(guildId: String): DiscordGuildImport =
+        request("POST", listOf("discord", "guilds", guildId, "import"), EMPTY)
+    suspend fun serverDiscord(serverId: String): DiscordServer = get("servers", serverId, "discord")
+    suspend fun installDiscord(serverId: String): String =
+        request<Link>("POST", listOf("servers", serverId, "discord", "install"), EMPTY).url
+    suspend fun unlinkGuild(serverId: String, guildId: String): Unit =
+        call("DELETE", "servers", serverId, "discord", "guilds", guildId)
+    suspend fun importDiscordChannel(serverId: String, guildId: String, channelId: String): DiscordImport =
+        send("POST", json {
+            put("guildId", guildId)
+            put("channelId", channelId)
+        }, "servers", serverId, "discord", "imports")
+    suspend fun retryDiscordImport(channelId: String): DiscordImport =
+        request("POST", listOf("discord", "imports", channelId, "retry"), EMPTY)
+    suspend fun finishDiscordImport(channelId: String): DiscordImport =
+        request("POST", listOf("discord", "imports", channelId, "finish"), EMPTY)
+
+    // ---- Transporte ----
+
+    @Serializable private data class Link(val url: String)
+    @Serializable private data class Enabled(val enabled: Boolean)
+    @Serializable private data class ErrorBody(val error: String? = null)
+
+    private fun url(vararg path: String, query: Map<String, String?> = emptyMap()) = base.newBuilder().apply {
+        path.forEach { addPathSegment(it) }
+        query.forEach { (name, value) -> if (value != null) addQueryParameter(name, value) }
+    }.build()
+
+    private suspend inline fun <reified T> get(vararg path: String, auth: Boolean = true): T =
+        request("GET", path.asList(), auth = auth)
+
+    private suspend fun call(method: String, vararg path: String): Unit =
+        request(method, path.asList(), bodyIf(method != "DELETE"))
+
+    private suspend inline fun <reified B, reified T> send(
+        method: String, body: B, vararg path: String, auth: Boolean = true,
+    ): T = request(method, path.asList(), NoxxieJson.encodeToString(body).toRequestBody(JSON), auth = auth)
+
+    private suspend inline fun <reified T> request(
+        method: String,
+        path: List<String>,
+        body: RequestBody? = null,
+        query: Map<String, String?> = emptyMap(),
+        auth: Boolean = true,
+    ): T {
+        val text = execute(method, url(*path.toTypedArray(), query = query), body, auth)
+        if (T::class == Unit::class) return Unit as T
+        return try {
+            NoxxieJson.decodeFromString<T>(text)
+        } catch (error: SerializationException) {
+            throw IOException("Resposta inesperada da API em $method /${path.first()}", error)
+        }
+    }
+
+    private suspend fun execute(method: String, url: HttpUrl, body: RequestBody?, auth: Boolean): String {
+        val token = if (auth) session.token else null
+        val request = Request.Builder().url(url).method(method, body)
+            .apply { if (token != null) header("Authorization", "Bearer $token") }
+            .build()
+        return runInterruptible(Dispatchers.IO) {
+            http.newCall(request).execute().use { response ->
+                val text = response.body.string()
+                if (response.isSuccessful) return@use text
+                if (response.code == 401 && token != null) session.expired(token)
+                val error = runCatching { NoxxieJson.decodeFromString<ErrorBody>(text).error }.getOrNull()
+                throw ApiException(
+                    response.code,
+                    error ?: "Não foi possível concluir a operação. Tente de novo.",
+                    response.header("Retry-After")?.toIntOrNull(),
+                )
+            }
+        }
+    }
+
+    private fun json(build: JsonObjectBuilder.() -> Unit): JsonObject = buildJsonObject(build)
+
+    private inline fun <reified T : Any> JsonObjectBuilder.change(name: String, change: Change<T>?) {
+        if (change != null) put(name, change.value?.let { NoxxieJson.encodeToJsonElement(it) } ?: JsonNull as JsonElement)
+    }
+
+    private fun role(name: String?, color: Change<Int>?, permissions: Long?) = json {
+        name?.let { put("name", it) }
+        change("color", color)
+        permissions?.let { put("permissions", it) }
+    }
+
+    private fun putOrDelete(put: Boolean) = if (put) "PUT" else "DELETE"
+    private fun bodyIf(present: Boolean) = if (present) EMPTY else null
+
+    companion object {
+        const val DEFAULT_URL = "https://api.noxxie.io/api"
+        private val JSON = "application/json".toMediaType()
+        private val EMPTY = ByteArray(0).toRequestBody()
+    }
+}

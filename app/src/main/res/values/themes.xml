@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Noxxie" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+    </style>
+    <style name="Theme.Noxxie.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#1B1B1B</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_mark</item>
+        <item name="postSplashScreenTheme">@style/Theme.Noxxie</item>
+    </style>
+</resources>
