@@ -28,9 +28,13 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -45,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -53,12 +58,21 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.emoji2.emojipicker.EmojiPickerView
@@ -143,28 +157,28 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                {
-                    Row(Modifier.clickable { if (person != null) nav.navigate(Profile(person.id)) else nav.navigate(ChatDetails(channelId)) }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        if (person != null) Avatar(person, 38.dp, presence(person.id))
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (person == null && channel != null) Icon(channelIcon(channel), null, Modifier.padding(end = 6.dp).size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(person?.name ?: channel?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            val line = if (person != null) presence(person.id)?.label else store.server(serverId)?.name
-                            line?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        }
+            TopBar({ nav.popBackStack() }, if (person != null) "Voltar para Mensagens" else "Voltar para ${store.server(serverId)?.name ?: "o servidor"}", title = {
+                if (person != null) {
+                    val status = presence(person.id)
+                    BarTitle(person.name, status?.label, { nav.navigate(Profile(person.id)) }) { Avatar(person, 32.dp, status) }
+                } else if (channel != null) {
+                    val server = store.server(serverId)
+                    val people = store.members[serverId]?.size ?: server?.memberCount
+                    BarTitle(channel.name, listOfNotNull(server?.name, people?.let { count(it, "pessoa", "pessoas") }).joinToString(" · ").ifEmpty { null }, { nav.navigate(ChatDetails(channelId)) }) {
+                        Icon(if (channel.private) Icons.Rounded.Lock else if (channel.type == ChannelType.VOICE) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.Chat, null, Modifier.size(20.dp), noxxie.brandText)
                     }
-                },
-                navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") } },
-                actions = {
-                    if (channel?.type == ChannelType.VOICE) IconButton({ if (store.call.room?.id == channelId) nav.navigate(CallRoute) else join(channel) }) { Icon(Icons.Rounded.Call, "Entrar na sala", tint = noxxie.successText) }
-                    IconButton({ nav.navigate(Pins(channelId)) }) { Icon(Icons.Rounded.PushPin, "Mensagens fixadas") }
-                    if (serverId != null) IconButton({ nav.navigate(ChatDetails(channelId)) }) { Icon(Icons.Rounded.Info, "Detalhes da conversa") }
-                },
-            )
+                }
+            }) {
+                if (channel?.type == ChannelType.VOICE) BarButton(Icons.Rounded.Headphones, "Entrar na sala", noxxie.successText) { if (store.call.room?.id == channelId) nav.navigate(CallRoute) else join(channel) }
+                if (person != null) {
+                    store.call.room?.let { room -> if (store.call.participants.none { it.user.id == person.id }) BarButton(Icons.Rounded.Call, "Chamar ${person.name} para ${room.name}") { store.call.ring(person.id) } }
+                    BarButton(Icons.Rounded.PushPin, "Mensagens fixadas") { nav.navigate(Pins(channelId)) }
+                }
+                if (serverId != null) BarButton(Icons.Outlined.Group, "Pessoas e detalhes da conversa") { nav.navigate(ChatDetails(channelId)) }
+            }
         },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentWindowInsets = WindowInsets.statusBars,
     ) { padding ->
         Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
             Box(Modifier.weight(1f)) {
@@ -177,8 +191,8 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
                         val startsUnread = firstUnread != null && item.delivery == Delivery.SENT && item.message.author.id != store.me?.id &&
                             (item.message.id.toLongOrNull() ?: 0) > firstUnread && (older?.id?.toLongOrNull() ?: 0) <= firstUnread
                         Column(Modifier.animateItem()) {
-                            if (newDay) day(item.message.createdAt)?.let { Divider(dayName(it), MaterialTheme.colorScheme.onSurfaceVariant) }
-                            if (startsUnread) Divider("Novas mensagens", noxxie.brandText)
+                            if (newDay) day(item.message.createdAt)?.let { DayDivider(dayName(it), pill = person == null) }
+                            if (startsUnread) NewMessagesDivider()
                             if (item.message.kind == "member_left") {
                                 Text("${item.message.author.name} saiu do servidor", Modifier.fillMaxWidth().padding(20.dp, 8.dp), noxxie.subtle, style = MaterialTheme.typography.bodySmall)
                             } else MessageRow(
@@ -191,10 +205,18 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
                         }
                     }
                     if (log?.loaded == true && !log.hasMore) item {
-                        if (person != null) Column(Modifier.fillMaxWidth().padding(24.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+                        if (person != null) Column(Modifier.fillMaxWidth().padding(16.dp, 8.dp, 16.dp, 20.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+                            val profile by rememberLoaded(person.id) { store.api.profile(person.id) }
                             Avatar(person, 88.dp)
-                            Text(person.name, style = MaterialTheme.typography.headlineSmall)
-                            Text("Esse é o começo da sua conversa.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(person.name, Modifier.padding(top = 6.dp), fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                            Text(buildAnnotatedString {
+                                append("Esse é o começo da sua conversa com ")
+                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)) { append(person.name) }
+                                append(".")
+                            }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
+                            profile?.mutualServers?.size?.takeIf { it > 0 }?.let {
+                                Text(count(it, "servidor em comum", "servidores em comum"), color = noxxie.subtle, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         } else if (channel != null) Empty(channelIcon(channel), "Este é o começo de ${channel.name}", if (channel.type == ChannelType.VOICE) "Compartilhe links e converse sem microfone." else null)
                     }
                     else if (log?.hasMore == true) item { Loading() }
@@ -204,7 +226,7 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
                     SmallFloatingActionButton({ scope.launch { list.animateScrollToItem(0) } }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest) { Icon(Icons.Rounded.KeyboardArrowDown, "Ir para as mensagens recentes") }
                 }
             }
-            Text(store.typing[channelId]?.let { "${it.name} está digitando…" }.orEmpty(), Modifier.padding(20.dp, 2.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            Text(store.typing[channelId]?.let { buildAnnotatedString { withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)) { append(it.name) }; append(" está digitando…") } } ?: AnnotatedString(""), Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(28.dp, 2.dp), noxxie.subtle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (channel?.readOnly == true) Text("Importando o histórico do Discord. Dá para escrever quando terminar.", Modifier.fillMaxWidth().background(noxxie.warningSoft).padding(16.dp), noxxie.warningText)
             else if (channel != null) Composer(channel, person, reply, editing, { reply = null }, { editing = null })
         }
@@ -239,11 +261,22 @@ fun Modifier.clipRow() = clip(MaterialTheme.shapes.medium)
 private fun follows(older: ChatMessage?, message: ChatMessage) = older != null && older.kind == null && message.replyTo == null && older.author.id == message.author.id &&
     runCatching { Duration.between(Instant.parse(older.createdAt), Instant.parse(message.createdAt)).toMinutes() < 7 }.getOrDefault(false)
 
+/** "Hoje", "Ontem" ou a data: cápsula nos canais, entre linhas nas conversas diretas. */
 @Composable
-private fun Divider(text: String, color: Color) = Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-    HorizontalDivider(Modifier.weight(1f), color = color.copy(alpha = .3f))
-    Text(text, color = color, style = MaterialTheme.typography.labelMedium)
-    HorizontalDivider(Modifier.weight(1f), color = color.copy(alpha = .3f))
+private fun DayDivider(text: String, pill: Boolean) =
+    if (pill) Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { heading() }, Alignment.Center) {
+        Text(text, Modifier.background(noxxie.fill, CircleShape).padding(12.dp, 2.dp), MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+    } else Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp).semantics { heading() }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(noxxie.line))
+        Text(text, color = noxxie.subtle, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.weight(1f).height(1.dp).background(noxxie.line))
+    }
+
+/** Linha vermelha antes da primeira mensagem não lida. */
+@Composable
+private fun NewMessagesDivider() = Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp, 16.dp, 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Box(Modifier.weight(1f).height(2.dp).background(noxxie.danger, CircleShape))
+    Text("Novas mensagens", Modifier.background(noxxie.danger, CircleShape).padding(10.dp, 2.dp), Color.White, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable
@@ -281,6 +314,7 @@ private fun MessageRow(item: ChatItem, serverId: String?, grouped: Boolean, high
                 }
                 if (!grouped) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (message.author.removed) "Usuário removido" else message.author.name, Modifier.weight(1f, false), memberColor(serverId, message.author.id), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if ((if (message.author.id == store.me?.id) store.me ?: message.author else message.author).showsProBadge(ProBadgePlace.MESSAGES)) ProBadge(9.sp)
                     Text(clock(message.createdAt), color = noxxie.subtle, style = MaterialTheme.typography.labelSmall)
                     if (message.pinnedAt != null) Icon(Icons.Rounded.PushPin, "Fixada", Modifier.size(14.dp), noxxie.subtle)
                 }
@@ -431,8 +465,8 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
     }
     fun insert(part: String) { text = TextFieldValue(text.text.replaceRange(text.selection.min, text.selection.max, part), TextRange(text.selection.min + part.length)) }
 
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(12.dp, 0.dp, 12.dp, 10.dp)) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.padding(12.dp, 0.dp, 12.dp, 16.dp)) {
             val query = mentionQuery(text.text, text.selection.start)
             if (query != null) {
                 val matches = people.filter { p -> p.id != store.me?.id && fold(p.name).split(' ').plus(fold(p.name)).any { it.startsWith(fold(query)) } }.take(4)
@@ -463,25 +497,29 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.Bottom) {
-                TextField(
-                    text, {
-                        text = it
-                        val now = System.currentTimeMillis()
-                        if (it.text.isNotBlank() && now - typedAt > 3_000) { typedAt = now; store.typing(channel.id) }
-                    }, Modifier.weight(1f).focusRequester(focus), shape = MaterialTheme.shapes.extraLarge, colors = plainField(), maxLines = 6,
-                    placeholder = { Text(if (person != null) "Conversar com ${person.name}" else "Conversar em ${channel.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
-                    leadingIcon = { if (editing == null) IconButton({ sheet = "attach" }) { Icon(Icons.Rounded.Add, "Anexar arquivo ou GIF") } },
-                    trailingIcon = { IconButton({ sheet = "emoji" }) { Icon(Icons.Rounded.Mood, "Inserir emoji") } },
-                    supportingText = if (body.length > MAX_TEXT - 200) ({ Text("${body.length}/$MAX_TEXT") }) else null, isError = body.length > MAX_TEXT,
-                )
-                AnimatedVisibility(body.isNotEmpty() || files.isNotEmpty()) {
-                    FilledIconButton(::send, Modifier.padding(start = 8.dp, bottom = 4.dp).size(48.dp), canSend, colors = IconButtonDefaults.filledIconButtonColors(Brand, OnBrand)) {
-                        Icon(if (editing != null) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.Send, if (editing != null) "Salvar" else "Enviar", Modifier.size(22.dp))
-                    }
+            Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
+                if (editing == null) BarButton(Icons.Rounded.Add, "Anexar arquivo ou GIF", size = 48.dp) { sheet = "attach" }
+                Row(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicTextField(
+                        text, {
+                            text = it
+                            val now = System.currentTimeMillis()
+                            if (it.text.isNotBlank() && now - typedAt > 3_000) { typedAt = now; store.typing(channel.id) }
+                        }, Modifier.weight(1f).padding(vertical = 12.dp).focusRequester(focus), maxLines = 6,
+                        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 24.sp),
+                        cursorBrush = SolidColor(Brand), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+                        decorationBox = { field ->
+                            Box {
+                                if (text.text.isEmpty()) Text(if (person != null) "Escrever para ${person.name}" else "Escrever em ${channel.name}", color = noxxie.subtle, fontSize = 16.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                field()
+                            }
+                        },
+                    )
+                    if (body.isNotEmpty() || files.isNotEmpty()) BrandIconButton(if (editing != null) Icons.Rounded.Check else Icons.Rounded.ArrowUpward, if (editing != null) "Salvar" else "Enviar", 40.dp, 20.dp, canSend, ::send)
+                    else BarButton(Icons.Rounded.Mood, "Inserir emoji", size = 40.dp, iconSize = 22.dp) { sheet = "emoji" }
                 }
             }
+            if (body.length > MAX_TEXT - 200) Text("${body.length}/$MAX_TEXT", Modifier.padding(start = 72.dp, top = 4.dp), if (body.length > MAX_TEXT) MaterialTheme.colorScheme.error else noxxie.subtle, style = MaterialTheme.typography.bodySmall)
         }
     }
     when (sheet) {

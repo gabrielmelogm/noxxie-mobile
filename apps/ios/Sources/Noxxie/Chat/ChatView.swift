@@ -254,7 +254,9 @@ private struct ChannelStart: View {
                 Text(user.name)
                     .font(.system(size: 26, weight: .bold))
                     .padding(.top, 6)
-                SettingsText("Este é o começo da conversa.")
+                (Text(settingsString("Esse é o começo da sua conversa com", locale: locale) + " ")
+                    + Text(verbatim: user.name).bold().foregroundColor(.white)
+                    + Text(verbatim: "."))
                     .font(.subheadline)
                     .foregroundStyle(Theme.inkMuted)
             }
@@ -596,6 +598,7 @@ private struct TypingIndicator: View {
 }
 
 private struct Composer: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.locale) private var locale
     @Bindable var chat: ChatModel
     @Binding var draft: String
@@ -668,7 +671,9 @@ private struct Composer: View {
     }
 
     private var placeholder: String {
-        chat.channel.type == .dm ? settingsString("Mensagem", locale: locale)
+        chat.channel.type == .dm
+            ? String(format: settingsString("Escrever para %@", locale: locale),
+                     app.conversations.first { $0.channel.id == chat.channel.id }?.user.name ?? chat.channel.name)
             : String(format: settingsString("Escrever em %@", locale: locale), chat.channel.name)
     }
 }

@@ -370,7 +370,7 @@ final class AppModel {
         case .sessionExpired:
             Task { await endSession() }
         case .pong, .other, .error, .serverSnapshot, .voiceParticipants, .voiceJoined, .voiceLeft, .voiceSignal,
-             .voiceRing, .voiceRingEnded:
+             .voiceRing, .voiceRingEnded, .voiceReaction:
             break
 
         case let .messageCreated(message, serverId):

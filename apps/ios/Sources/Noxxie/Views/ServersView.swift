@@ -81,11 +81,13 @@ struct ServersView: View {
         app.servers.filter { searchMatches($0.name, query) }
     }
 
-    /// O endereço da instância, como "noxxie.io".
-    private var instance: String {
-        let host = APIClient.production.host() ?? "noxxie.io"
-        return host.hasPrefix("api.") ? String(host.dropFirst(4)) : host
-    }
+    private var instance: String { instanceName }
+}
+
+/// O endereço da instância, como "noxxie.io".
+var instanceName: String {
+    let host = APIClient.production.host() ?? "noxxie.io"
+    return host.hasPrefix("api.") ? String(host.dropFirst(4)) : host
 }
 
 private struct ServerRow: View {
@@ -109,6 +111,11 @@ private struct ServerRow: View {
                     }
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.successText)
+                } else if unread > 0, let news {
+                    Text(news)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.inkSubtle)
+                        .lineLimit(1)
                 } else if let online = server.onlineCount, let members = server.memberCount {
                     Text(String(format: settingsString("%lld online · %lld membros", locale: locale), locale: locale, online, members))
                         .font(.footnote)
@@ -126,6 +133,14 @@ private struct ServerRow: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(minHeight: 76)
+    }
+
+    /// "4 novas em leituras-do-mês": o canal com mais mensagens novas.
+    private var news: String? {
+        let channels = app.channels[server.id] ?? []
+        let counts = channels.filter { $0.mute == nil }.map { ($0, app.unreadCount(channelId: $0.id)) }.filter { $0.1 > 0 }
+        guard let (channel, count) = counts.max(by: { $0.1 < $1.1 }) else { return nil }
+        return String(format: settingsString(count == 1 ? "%lld nova em %@" : "%lld novas em %@", locale: locale), locale: locale, count, channel.name)
     }
 
     /// "Sala de reunião · 3 na sala", quando há gente numa sala de voz.
@@ -199,7 +214,7 @@ struct ChannelsView: View {
                     .minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
                 if let members = server.memberCount {
-                    Text(String(format: settingsString("%lld pessoas · %lld online", locale: locale), locale: locale,
+                    Text(instanceName + " · " + String(format: settingsString("%lld pessoas · %lld online", locale: locale), locale: locale,
                                 members, server.onlineCount ?? 0))
                         .font(.footnote)
                         .foregroundStyle(Theme.inkSubtle)

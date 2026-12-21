@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -25,6 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.noxxie.android.data.describe
 import dev.noxxie.api.*
@@ -38,33 +40,38 @@ fun MessagesScreen() {
     val refresh = rememberTask()
     var query by rememberSaveable { mutableStateOf("") }
     Scaffold(
-        topBar = { TopAppBar({ Text("Mensagens", style = MaterialTheme.typography.headlineSmall) }, actions = { IconButton({ nav.navigate(SearchAll) }) { Icon(Icons.Rounded.Search, "Buscar") } }) },
-        floatingActionButton = { FloatingActionButton({ nav.navigate(NewMessageRoute) }) { Icon(Icons.Rounded.Edit, "Nova mensagem") } },
+        topBar = { TopBar() },
+        floatingActionButton = { BrandFab(Icons.Rounded.Edit, "Nova mensagem") { nav.navigate(NewMessageRoute) } },
         contentWindowInsets = WindowInsets.statusBars,
     ) { padding ->
         PullToRefreshBox(refresh.busy, { refresh { store.refreshDms() } }, Modifier.padding(padding).fillMaxSize()) {
             val all = store.dms
             val shown = all.orEmpty().filter { it.user.name.matches(query) }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-                if (all == null) item { Loading() }
-                else if (all.isEmpty()) item { Empty(Icons.AutoMirrored.Rounded.Chat, "Nenhuma conversa ainda", "Converse em particular com as pessoas dos seus servidores.") { Button({ nav.navigate(NewMessageRoute) }) { Text("Nova mensagem") } } }
-                else {
-                    item { SearchField(query, "Encontrar conversa", Modifier.padding(16.dp, 4.dp, 16.dp, 8.dp)) { query = it } }
-                    if (shown.isEmpty()) item { Text("Nenhuma conversa com “$query”.", Modifier.padding(24.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { LargeTitle("Mensagens") }
+                item { PillSearch(query, "Encontrar conversa", Modifier.padding(bottom = 16.dp)) { query = it } }
+                when {
+                    all == null -> item { Loading() }
+                    all.isEmpty() -> item { EmptyNote("Abra uma conversa pela aba Amigos.") }
+                    shown.isEmpty() -> item { EmptyNote("Nenhuma conversa com esse nome.") }
                 }
                 items(shown, { it.channel.id }) { dm ->
                     val unread = store.unread[dm.channel.id]?.unread ?: 0
                     val last = dm.lastMessage
-                    ListItem(
-                        { Text(dm.user.name, style = MaterialTheme.typography.titleMedium, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        Modifier.clickable { nav.navigate(Chat(dm.channel.id)) },
-                        supportingContent = {
-                            val text = last?.let { mentionText(it.content, listOf(dm.user) + listOfNotNull(store.me)).ifEmpty { "Anexo" } } ?: "Nenhuma mensagem ainda"
-                            Text(if (last != null && last.authorId == store.me?.id) "Você: $text" else text, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (unread > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
-                        leadingContent = { Avatar(dm.user, 50.dp, presence(dm.user.id)) },
-                        trailingContent = { Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) { last?.let { Text(shortDate(it.createdAt), color = if (unread > 0) noxxie.brandText else noxxie.subtle, style = MaterialTheme.typography.labelSmall) }; Badge(unread) } },
-                    )
+                    ListRow(minHeight = 72.dp, vertical = 10.dp, onClick = { nav.navigate(Chat(dm.channel.id)) }) {
+                        Avatar(dm.user, 40.dp, presence(dm.user.id))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(dm.user.name, Modifier.weight(1f), fontSize = 17.sp, lineHeight = 22.sp, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                last?.let { Text(shortDate(it.createdAt), color = if (unread > 0) noxxie.brandText else noxxie.subtle, fontSize = 13.sp, lineHeight = 18.sp) }
+                            }
+                            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val text = last?.let { mentionText(it.content, listOf(dm.user) + listOfNotNull(store.me)).ifEmpty { "Anexo" } } ?: "Diga oi!"
+                                Text(if (last != null && last.authorId == store.me?.id) "Você: $text" else text, Modifier.weight(1f), if (unread > 0) MaterialTheme.colorScheme.onSurface else noxxie.subtle, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Badge(unread)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -125,56 +132,66 @@ fun FriendsScreen() {
     val nav = LocalNav.current
     val refresh = rememberTask()
     val task = rememberTask()
+    val joinRoom = rememberJoinCall()
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var removing by remember { mutableStateOf<User?>(null) }
     val all = store.friends
-    val online = all?.friends.orEmpty().filter { it.status != PresenceStatus.OFFLINE }
+    val sorted = all?.friends.orEmpty().sortedWith(compareBy({ it.status == PresenceStatus.OFFLINE }, { fold(it.user.name) }))
+    val online = sorted.filter { it.status != PresenceStatus.OFFLINE }
     val pending = (all?.incoming?.size ?: 0) + (all?.outgoing?.size ?: 0)
     fun change(block: suspend () -> Unit) = task { block(); store.refreshFriends() }
     Scaffold(
-        topBar = { TopAppBar({ Text("Amigos", style = MaterialTheme.typography.headlineSmall) }, actions = { IconButton({ nav.navigate(SearchAll) }) { Icon(Icons.Rounded.Search, "Buscar") } }) },
-        floatingActionButton = { ExtendedFloatingActionButton({ Text("Adicionar amigo") }, { Icon(Icons.Rounded.PersonAdd, "Adicionar amigo") }, { nav.navigate(AddFriend) }) },
+        topBar = { TopBar() },
+        floatingActionButton = { BrandFab(Icons.Rounded.PersonAddAlt, "Adicionar amigo") { nav.navigate(AddFriend) } },
         contentWindowInsets = WindowInsets.statusBars,
     ) { padding ->
-        Column(Modifier.padding(padding)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-                listOf("Online · ${online.size}", "Todos · ${all?.friends?.size ?: 0}", if (pending > 0) "Pedidos · $pending" else "Pedidos").forEachIndexed { i, label -> FilterChip(filter == i, { filter = i }, { Text(label) }) }
-            }
-            PullToRefreshBox(refresh.busy, { refresh { store.refreshFriends() } }, Modifier.fillMaxSize()) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)) {
-                    if (all == null) return@LazyColumn item { Loading() }
-                    if (filter == 2) {
-                        if (pending == 0) item { Empty(Icons.Rounded.MarkEmailRead, "Nenhum pedido pendente") }
-                        if (all.incoming.isNotEmpty()) item { Heading("Recebidos · ${all.incoming.size}") }
-                        items(all.incoming, { it.user.id }) { request ->
-                            Item(request.user.name, "Quer ser seu amigo", leading = { Avatar(request.user) }, trailing = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    FilledIconButton({ change { store.api.acceptFriend(request.user.id) } }, colors = IconButtonDefaults.filledIconButtonColors(Brand, OnBrand)) { Icon(Icons.Rounded.Check, "Aceitar pedido de ${request.user.name}") }
-                                    FilledTonalIconButton({ change { store.api.removeFriend(request.user.id) } }, colors = IconButtonDefaults.filledTonalIconButtonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface)) { Icon(Icons.Rounded.Close, "Recusar pedido de ${request.user.name}") }
-                                }
-                            }) { nav.navigate(Profile(request.user.id)) }
+        PullToRefreshBox(refresh.busy, { refresh { store.refreshFriends() } }, Modifier.padding(padding).fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                item { LargeTitle("Amigos") }
+                item {
+                    Segments(listOf(0 to "Online · ${online.size}", 1 to "Todos · ${sorted.size}", 2 to (if (pending > 0) "Pedidos · $pending" else "Pedidos")), filter, Modifier.padding(horizontal = 16.dp)) { filter = it }
+                }
+                if (all == null) return@LazyColumn item { Loading() }
+                if (filter == 2) {
+                    if (all.incoming.isNotEmpty()) item { GroupHeader("Recebidos") }
+                    items(all.incoming, { it.user.id }) { request ->
+                        ListRow(minHeight = 72.dp, onClick = { nav.navigate(Profile(request.user.id)) }) {
+                            Avatar(request.user, 40.dp)
+                            RowText(request.user.name, "Quer ser seu amigo", weight = FontWeight.SemiBold)
+                            BrandIconButton(Icons.Rounded.Check, "Aceitar pedido de ${request.user.name}", enabled = !task.busy) { change { store.api.acceptFriend(request.user.id) } }
+                            BarButton(Icons.Rounded.Close, "Recusar pedido de ${request.user.name}") { change { store.api.removeFriend(request.user.id) } }
                         }
-                        if (all.outgoing.isNotEmpty()) item { Heading("Enviados · ${all.outgoing.size}") }
-                        items(all.outgoing, { it.user.id }) { request ->
-                            Item(request.user.name, "Pedido enviado", leading = { Avatar(request.user) }, trailing = { TextButton({ change { store.api.removeFriend(request.user.id) } }) { Text("Cancelar") } }) { nav.navigate(Profile(request.user.id)) }
+                    }
+                    if (all.outgoing.isNotEmpty()) item { GroupHeader("Enviados") }
+                    items(all.outgoing, { it.user.id }) { request ->
+                        ListRow(minHeight = 72.dp, onClick = { nav.navigate(Profile(request.user.id)) }) {
+                            Avatar(request.user, 40.dp)
+                            RowText(request.user.name, "Pedido enviado", weight = FontWeight.SemiBold)
+                            CapsuleButton("Cancelar", enabled = !task.busy) { change { store.api.removeFriend(request.user.id) } }
                         }
-                    } else {
-                        val shown = (if (filter == 0) online else all.friends).sortedBy { fold(it.user.name) }
-                        if (shown.isEmpty()) item { Empty(Icons.Rounded.Group, if (filter == 0) "Nenhum amigo online agora" else "Você ainda não tem amigos por aqui", if (filter == 0) null else "Adicione pessoas dos seus servidores.") }
-                        items(shown, { it.user.id }) { friend ->
-                            var menu by remember { mutableStateOf(false) }
-                            Item(friend.user.name, store.activities[friend.user.id]?.let(::activityText) ?: friend.status.label, leading = { Avatar(friend.user, 48.dp, friend.status) }, maxLines = 1, trailing = {
-                                Row {
-                                    IconButton({ task { nav.navigate(Chat(store.openDm(friend.user.id))) } }) { Icon(Icons.AutoMirrored.Rounded.Chat, "Mensagem para ${friend.user.name}") }
-                                    Box {
-                                        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Opções de ${friend.user.name}") }
-                                        DropdownMenu(menu, { menu = false }) {
-                                            store.call.room?.let { room -> DropdownMenuItem({ Text("Chamar para ${room.name}") }, { menu = false; store.call.ring(friend.user.id) }) }
-                                            DropdownMenuItem({ Text("Remover amigo", color = MaterialTheme.colorScheme.error) }, { menu = false; removing = friend.user })
-                                        }
-                                    }
+                    }
+                    if (pending == 0) item { EmptyNote("Nenhum pedido de amizade por enquanto.") }
+                } else {
+                    val shown = if (filter == 0) online else sorted
+                    if (shown.isEmpty()) item { EmptyNote(if (filter == 0) "Ninguém online agora." else "Você ainda não tem amigos por aqui.") }
+                    else item { GroupHeader(if (filter == 0) "Online agora" else "Todos os amigos") }
+                    items(shown, { it.user.id }) { friend ->
+                        var menu by remember { mutableStateOf(false) }
+                        val roomId = store.voice.entries.firstOrNull { (_, people) -> people.any { it.user.id == friend.user.id } }?.key
+                        val room = roomId?.let(store::channel)
+                        ListRow(minHeight = 68.dp, onClick = { nav.navigate(Profile(friend.user.id)) }) {
+                            Avatar(friend.user, 40.dp, friend.status)
+                            if (room != null) RowText(friend.user.name, "Na ${room.name}", weight = FontWeight.SemiBold, subtitleColor = noxxie.successText)
+                            else RowText(friend.user.name, store.activities[friend.user.id]?.let(::activityText) ?: friend.status.label, weight = FontWeight.SemiBold)
+                            BarButton(Icons.Outlined.ChatBubbleOutline, "Mensagem para ${friend.user.name}") { task { nav.navigate(Chat(store.openDm(friend.user.id))) } }
+                            if (room != null && store.call.room?.id != room.id) BarButton(Icons.Rounded.Headphones, "Entrar na sala de ${friend.user.name}") { joinRoom(room) }
+                            Box {
+                                BarButton(Icons.Rounded.MoreVert, "Opções de ${friend.user.name}") { menu = true }
+                                DropdownMenu(menu, { menu = false }) {
+                                    store.call.room?.let { room -> DropdownMenuItem({ Text("Chamar para ${room.name}") }, { menu = false; store.call.ring(friend.user.id) }) }
+                                    DropdownMenuItem({ Text("Remover amigo", color = MaterialTheme.colorScheme.error) }, { menu = false; removing = friend.user })
                                 }
-                            }) { nav.navigate(Profile(friend.user.id)) }
+                            }
                         }
                     }
                 }
@@ -184,21 +201,74 @@ fun FriendsScreen() {
     removing?.let { user -> Confirm("Remover ${user.name}?", "Vocês deixam de ser amigos. A conversa continua em Mensagens.", "Remover", onDismiss = { removing = null }) { change { store.api.removeFriend(user.id) }; removing = null } }
 }
 
+/** Adicionar amigo (`AndroidAddFriend` do protótipo). Sem nomes de usuário na API, a busca é pelo nome. */
 @Composable
 fun AddFriendScreen() {
     val store = LocalStore.current
     val nav = LocalNav.current
     val task = rememberTask()
-    Screen("Adicionar amigo") {
-        PeopleSearch("Buscar pelo nome", "Ninguém encontrado nos seus servidores.", trailing = { user ->
-            val all = store.friends
-            val incoming = all?.incoming?.any { it.user.id == user.id } == true
-            when {
-                all?.friends?.any { it.user.id == user.id } == true -> Tag("Já são amigos")
-                all?.outgoing?.any { it.user.id == user.id } == true -> Tag("Pedido enviado", MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
-                else -> FilledTonalButton({ task { if (incoming) store.api.acceptFriend(user.id) else store.api.addFriend(user.id); store.refreshFriends() } }, enabled = !task.busy) { Text(if (incoming) "Aceitar" else "Adicionar") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<User>?>(null) }
+    LaunchedEffect(query) {
+        found = null
+        if (query.isBlank()) return@LaunchedEffect
+        delay(300)
+        try { found = store.api.search(query.trim().take(100)).people.filter { it.id != store.me?.id } }
+        catch (error: CancellationException) { throw error }
+        catch (error: Exception) { found = emptyList(); store.notify(describe(error)) }
+    }
+    val all = store.friends
+    val known = all?.friends.orEmpty().map { it.user.id }.toSet() + all?.outgoing.orEmpty().map { it.user.id } + all?.incoming.orEmpty().map { it.user.id }
+    // Gente dos servidores já abertos que ainda não é amiga, com os servidores em comum.
+    val suggestions = store.members.flatMap { (serverId, members) -> members.orEmpty().map { it to serverId } }
+        .filter { (member, _) -> member.user.id != store.me?.id && member.user.id !in known }
+        .groupBy { it.first.user.id }.values.map { pairs -> pairs.first().first to pairs.map { it.second }.distinct() }
+        .sortedByDescending { it.second.size }.take(5)
+
+    @Composable
+    fun Action(user: User) {
+        val incoming = all?.incoming?.any { it.user.id == user.id } == true
+        when {
+            all?.friends?.any { it.user.id == user.id } == true -> CapsuleButton("Amigos", enabled = false) {}
+            all?.outgoing?.any { it.user.id == user.id } == true -> CapsuleButton("Enviado", enabled = false) {}
+            else -> CapsuleButton(if (incoming) "Aceitar" else "Adicionar", filled = true, enabled = !task.busy) {
+                task { if (incoming) store.api.acceptFriend(user.id) else store.api.addFriend(user.id); store.refreshFriends() }
             }
-        }, start = { item { Empty(Icons.Rounded.PersonSearch, "Quem você quer adicionar?", "Encontre pessoas dos seus servidores pelo nome e envie um pedido de amizade.") } }) { nav.navigate(Profile(it.id)) }
+        }
+    }
+
+    Screen("Adicionar amigo", close = true) {
+        Scrolling(spacing = 8.dp) {
+            Text("Digite o nome de quem você quer adicionar. A pessoa recebe o pedido e escolhe se aceita.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(4.dp))
+            SearchField(query, "Nome da pessoa") { query = it }
+            if (query.isNotBlank()) {
+                val people = found
+                when {
+                    people == null -> Loading()
+                    people.isEmpty() -> GroupFooter("Ninguém com esse nome nos seus servidores.")
+                    else -> Group("Resultados") {
+                        people.forEach { user ->
+                            ListRow(minHeight = 68.dp, onClick = { nav.navigate(Profile(user.id)) }) {
+                                Avatar(user, 40.dp, presence(user.id))
+                                RowText(user.name, user.pronouns.ifEmpty { null })
+                                Action(user)
+                            }
+                        }
+                    }
+                }
+            } else if (suggestions.isNotEmpty()) {
+                Group("Talvez você conheça", "Pessoas dos seus servidores que ainda não são suas amigas.") {
+                    suggestions.forEach { (member, servers) ->
+                        ListRow(minHeight = 68.dp, onClick = { nav.navigate(Profile(member.user.id)) }) {
+                            Avatar(member.user, 40.dp, member.status)
+                            RowText(member.user.name, if (servers.size == 1) "${store.server(servers.first())?.name ?: "Um servidor"} em comum" else count(servers.size, "servidor em comum", "servidores em comum"))
+                            Action(member.user)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

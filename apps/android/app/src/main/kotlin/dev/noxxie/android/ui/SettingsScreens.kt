@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -31,7 +32,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
@@ -46,34 +49,69 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.webrtc.PeerConnectionFactory
 
+/** Aba "Você": a tela de Configurações do protótipo, com o cartão do perfil e o Pro no topo. */
 @Composable
-fun YouScreen() {
+fun YouScreen() = Scaffold(topBar = { TopBar() }) { padding -> SettingsHome(Modifier.padding(padding).consumeWindowInsets(padding), large = true) }
+
+@Composable
+fun SettingsScreen() {
+    val nav = LocalNav.current
+    Scaffold(topBar = { TopBar({ nav.popBackStack() }) }) { padding -> SettingsHome(Modifier.padding(padding).consumeWindowInsets(padding), large = true) }
+}
+
+@Composable
+private fun SettingsHome(modifier: Modifier, large: Boolean) {
     val store = LocalStore.current
     val nav = LocalNav.current
-    val me = store.me ?: return Loading()
+    val me = store.me ?: return Loading(modifier)
+    var query by rememberSaveable { mutableStateOf("") }
     var choosing by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Box {
-            Banner(me, Modifier.fillMaxWidth().height(150.dp))
-            Box(Modifier.padding(start = 20.dp, top = 100.dp).background(MaterialTheme.colorScheme.surface, CircleShape).padding(5.dp)) { Avatar(me, 92.dp, store.status) }
-        }
-        Column(Modifier.padding(16.dp, 10.dp, 16.dp, 24.dp), Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                    Text(me.name, style = MaterialTheme.typography.headlineMedium)
-                    if (me.pronouns.isNotEmpty()) Text(me.pronouns, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LaunchedEffect(Unit) { store.loadConfig() }
+    CompositionLocalProvider(LocalBleed provides 16.dp) {
+        Column(modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            if (large) LargeTitle("Configurações")
+            PillSearch(query, "Buscar nas configurações") { query = it }
+            Spacer(Modifier.height(12.dp))
+            if (query.isNotBlank()) {
+                val found = Pages.flatMap { (group, pages) -> pages.map { group to it } }.filter { (_, it) -> "${it.title} ${it.text} ${it.words}".matches(query) }
+                if (found.isEmpty()) EmptyNote("Nada encontrado para “${query.trim()}”.")
+                else Group("Resultados") { found.forEach { (group, page) -> Item(page.title, group, page.icon) { nav.navigate(page.route) } } }
+                return@Column
+            }
+            // Cartão do perfil.
+            ListRow(minHeight = 104.dp, vertical = 12.dp, onClick = { nav.navigate(EditProfile) }) {
+                Avatar(me, 64.dp, store.status)
+                Column(Modifier.weight(1f)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(me.name, Modifier.weight(1f, false), fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (me.showsProBadge(ProBadgePlace.PROFILE)) ProBadge()
+                    }
+                    if (me.pronouns.isNotEmpty()) Text(me.pronouns, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text("Editar perfil", color = noxxie.brandText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
-                FilledTonalButton({ nav.navigate(EditProfile) }) { Text("Editar perfil") }
             }
-            if (me.bio.isNotEmpty()) Text(me.bio, Modifier.padding(horizontal = 4.dp))
-            Group { Item("Status", store.status.label, leading = { StatusDot(store.status, size = 22.dp, gap = MaterialTheme.colorScheme.surfaceContainer) }, chevron = true) { choosing = true } }
-            Group {
-                Item("Configurações", icon = Icons.Rounded.Settings, chevron = true) { nav.navigate(Settings) }
-                Item("Seus arquivos", icon = Icons.Rounded.Folder, chevron = true) { nav.navigate(Files) }
-                Item("Discord", icon = Icons.Rounded.Link, chevron = true) { nav.navigate(DiscordRoute) }
+            // O Pro: o paywall para quem não assina, o selo para quem assina.
+            val pro = me.isPro
+            val pricing = store.config.pricing
+            Box(Modifier.padding(16.dp, 4.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Brand.copy(alpha = .45f), RoundedCornerShape(16.dp))) {
+                ListRow(minHeight = 68.dp, vertical = 10.dp, onClick = { nav.navigate(if (pro) ProBadgeRoute else ProRoute) }) {
+                    ProBadge(13.sp)
+                    RowText(
+                        if (pro) "noxxie Pro" else if (pricing.betaFree) "Experimente o noxxie Pro" else "Assinar noxxie Pro",
+                        if (pro) "Selo no perfil e assinatura" else "Tela em ${store.config.plans.pro.screenMaxHeight}p e ${store.config.plans.pro.screenMaxFps} fps, ${PlanText.storage(store.config.plans.pro.storageBytes)} na nuvem, salas de até ${store.config.plans.pro.roomCapacity}",
+                        weight = FontWeight.Bold,
+                    )
+                }
             }
-            Group { Item("Sair da conta", icon = Icons.AutoMirrored.Rounded.Logout, danger = true) { leaving = true } }
+            Pages.forEach { (title, pages) ->
+                Group(title) {
+                    if (title == "Conta") Item("Status", store.status.label, leading = { Box(Modifier.size(40.dp), Alignment.Center) { StatusDot(store.status, size = 18.dp, gap = MaterialTheme.colorScheme.background) } }) { choosing = true }
+                    pages.forEach { page -> Item(page.title, page.value(), leading = { Tile(page.icon, brand = page.brand) }) { nav.navigate(page.route) } }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Group { Item("Sair da conta", danger = true) { leaving = true } }
         }
     }
     if (choosing) ModalBottomSheet({ choosing = false }) {
@@ -92,45 +130,29 @@ private fun LogOut(onDismiss: () -> Unit) {
     Confirm("Sair da conta?", "Você sai de ${store.prefs.current.host} neste aparelho.", "Sair", onDismiss = onDismiss) { onDismiss(); store.signOut() }
 }
 
-private class Page(val title: String, val text: String, val icon: ImageVector, val route: Any, val words: String = "")
+private class Page(val title: String, val text: String, val icon: ImageVector, val route: Any, val words: String = "", val brand: Boolean = false, val value: @Composable () -> String? = { null })
 private val Pages = listOf(
     "Conta" to listOf(
-        Page("Conta", "E-mail, seus dados e exclusão", Icons.Rounded.ManageAccounts, Account, "login google excluir baixar"),
-        Page("Perfil", "Nome, pronomes, foto e banner", Icons.Rounded.Person, EditProfile, "avatar sobre mim gif"),
+        Page("Conta", "E-mail, seus dados e exclusão", Icons.Rounded.Person, Account, "login google excluir baixar e-mail", brand = true),
+        Page("Notificações", "Sons e avisos", Icons.Rounded.Notifications, Notifications, "mensagem sala de voz"),
+        Page("Idioma", "O idioma da sua conta", Icons.Rounded.Language, Language, "português english español") {
+            when (LocalStore.current.me?.language) { "pt-BR" -> "Português"; "en" -> "English"; "es" -> "Español"; else -> "Igual ao sistema" }
+        },
         Page("Discord", "Atividade, foto e importação", Icons.Rounded.Link, DiscordRoute, "conexões jogo música"),
     ),
-    "App" to listOf(
-        Page("Aparência", "Tema claro ou escuro", Icons.Rounded.Palette, Appearance, "tema cores"),
-        Page("Notificações", "Sons e avisos", Icons.Rounded.Notifications, Notifications, "mensagem sala de voz"),
-        Page("Idioma", "O idioma da sua conta", Icons.Rounded.Language, Language, "português english español"),
-    ),
     "Chamadas" to listOf(
-        Page("Voz e vídeo", "Microfone, saída e câmera", Icons.Rounded.Headset, VoiceVideo, "ruído eco ganho alto-falante"),
-        Page("Fundo da câmera", "Desfoque ou imagem", Icons.Rounded.BlurOn, CameraBackgroundRoute, "desfoque praia"),
+        Page("Voz e vídeo", "Microfone, saída e câmera", Icons.Rounded.Mic, VoiceVideo, "ruído eco ganho alto-falante microfone", brand = true),
+        Page("Fundo da câmera", "Desfoque ou imagem", Icons.Rounded.Videocam, CameraBackgroundRoute, "desfoque praia imagem") { backgroundName(LocalStore.current.prefs.cameraBackground) },
     ),
-    "noxxie" to listOf(
-        Page("Instâncias", "Servidores noxxie e contas", Icons.Rounded.Dns, Instances, "self-hosted endereço"),
-        Page("Seus arquivos", "Espaço usado na nuvem", Icons.Rounded.Folder, Files, "nuvem espaço"),
+    "App" to listOf(
+        Page("Aparência", "Tema claro ou escuro", Icons.Rounded.Palette, Appearance, "tema cores") { LocalStore.current.prefs.theme.label },
+        Page("Seus arquivos", "Espaço usado na nuvem", Icons.Rounded.Folder, Files, "nuvem espaço armazenamento"),
+    ),
+    "Servidores" to listOf(
+        Page("Instâncias", "Servidores noxxie e contas", Icons.Rounded.Dns, Instances, "self-hosted endereço") { LocalStore.current.prefs.instances.size.toString() },
         Page("Sobre", "Versão do app", Icons.Rounded.Info, About, "versão"),
     ),
-)
-
-@Composable
-fun SettingsScreen() {
-    val nav = LocalNav.current
-    var query by rememberSaveable { mutableStateOf("") }
-    var leaving by remember { mutableStateOf(false) }
-    Screen("Configurações") {
-        Scrolling {
-            SearchField(query, "Buscar nas configurações") { query = it }
-            val shown = Pages.map { (title, pages) -> title to pages.filter { "${it.title} ${it.text} ${it.words}".matches(query) } }.filter { it.second.isNotEmpty() }
-            if (shown.isEmpty()) Empty(Icons.Rounded.SearchOff, "Nada encontrado para “$query”")
-            shown.forEach { (title, pages) -> Group(title) { pages.forEach { Item(it.title, it.text, it.icon, chevron = true) { nav.navigate(it.route) } } } }
-            if (query.isBlank()) Group { Item("Sair da conta", icon = Icons.AutoMirrored.Rounded.Logout, danger = true) { leaving = true } }
-        }
-    }
-    if (leaving) LogOut { leaving = false }
-}
+    )
 
 @Composable
 fun AccountScreen() {
@@ -144,7 +166,12 @@ fun AccountScreen() {
     var sure by remember { mutableStateOf(false) }
     Screen("Conta") {
         Scrolling {
-            Group {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                Avatar(me, 72.dp, store.status)
+                Text(me.name, fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
+                if (me.pronouns.isNotEmpty()) Text(me.pronouns, color = noxxie.subtle, fontSize = 15.sp)
+            }
+            Group("Informações") {
                 Item("Nome de exibição", me.name, chevron = true) { nav.navigate(EditProfile) }
                 me.email?.let { email -> Item("E-mail", if (visible) email else email.take(1) + "••••@" + email.substringAfter('@'), trailing = { TextButton({ visible = !visible }) { Text(if (visible) "Ocultar" else "Mostrar") } }) }
                 Item("Servidor da conta", store.prefs.current.host)
@@ -185,12 +212,11 @@ fun EditProfileScreen() {
     var picking by remember { mutableStateOf<String?>(null) }
     val preview = me.copy(name = name.ifBlank { me.name }, banner = banner, avatar = avatarGif?.let { it.value?.url ?: if (me.avatarSource == "gif") null else me.avatar } ?: me.avatar.takeIf { avatarGif == null }, bannerGif = if (bannerGif != null) bannerGif?.value?.url else me.bannerGif)
     val changed = name.trim() != me.name || pronouns != me.pronouns || bio != me.bio || banner != me.banner || avatarGif != null || bannerGif != null
-    Screen("Editar perfil", bottom = {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            BrandButton("Salvar alterações", Modifier.navigationBarsPadding().padding(16.dp, 8.dp).fillMaxWidth(), changed && name.isNotBlank(), task.busy) {
-                task { store.profileChanged(store.api.updateProfile(name.trim(), pronouns, bio.trim(), banner, avatarGif = avatarGif, bannerGif = bannerGif)); store.notify("Perfil salvo."); nav.popBackStack() }
-            }
+    Screen("Perfil", actions = {
+        CapsuleButton("Salvar", filled = changed && name.isNotBlank(), enabled = changed && name.isNotBlank() && !task.busy) {
+            task { store.profileChanged(store.api.updateProfile(name.trim(), pronouns, bio.trim(), banner, avatarGif = avatarGif, bannerGif = bannerGif)); store.notify("Perfil salvo."); nav.popBackStack() }
         }
+        Spacer(Modifier.width(8.dp))
     }) {
         Scrolling {
             Box(Modifier.clip(MaterialTheme.shapes.extraLarge).background(MaterialTheme.colorScheme.surfaceContainer).fillMaxWidth().padding(bottom = 16.dp)) {

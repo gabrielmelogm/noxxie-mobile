@@ -73,6 +73,8 @@ class NoxxieApi(
         language: Change<String>? = null,
         avatarGif: Change<GifChoice>? = null,
         bannerGif: Change<GifChoice>? = null,
+        showProBadge: Boolean? = null,
+        proBadgeIn: List<ProBadgePlace>? = null,
     ): User = send("PATCH", json {
         name?.let { put("name", it) }
         pronouns?.let { put("pronouns", it) }
@@ -81,7 +83,13 @@ class NoxxieApi(
         change("language", language)
         change("avatarGif", avatarGif)
         change("bannerGif", bannerGif)
+        showProBadge?.let { put("showProBadge", it) }
+        proBadgeIn?.let { places -> put("proBadgeIn", kotlinx.serialization.json.JsonArray(ProBadgePlace.normalized(places).map { kotlinx.serialization.json.JsonPrimitive(it.id) })) }
     }, "me")
+    /** Ativa o Pro grátis da versão beta e devolve a própria conta. Com o beta encerrado, a API responde 409. */
+    suspend fun startProTrial(): User = send("POST", json {}, "me", "pro", "trial")
+    /** Limites dos planos e preço do Pro (configuração remota). */
+    suspend fun config(): AppConfig = get("config")
     suspend fun exportData(): JsonObject = get("me", "export")
     /** Recusado enquanto a conta for dona de um servidor com outras pessoas. */
     suspend fun deleteAccount(): Unit = call("DELETE", "me")

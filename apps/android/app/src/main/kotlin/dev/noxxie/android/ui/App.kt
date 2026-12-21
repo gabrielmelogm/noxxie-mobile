@@ -18,8 +18,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Chat
-import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -29,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -89,16 +88,19 @@ import kotlinx.serialization.Serializable
 @Serializable object ImportDiscord
 @Serializable object Files
 @Serializable object About
+@Serializable object ProRoute
+@Serializable object ProBadgeRoute
 
 /** Conversa aberta por uma notificação: a lista de canais pode ainda não ter carregado. */
 data class OpenChat(val channel: String, val server: String?)
 
-private class Tab(val route: Any, val label: String, val on: ImageVector, val off: ImageVector)
+private class Tab(val route: Any, val label: String, val icon: ImageVector?)
+// Os ícones do protótipo são de contorno, nos dois estados; "Você" mostra o avatar.
 private val Tabs = listOf(
-    Tab(Servers, "Servidores", Icons.Rounded.Dns, Icons.Outlined.Dns),
-    Tab(Messages, "Mensagens", Icons.AutoMirrored.Rounded.Chat, Icons.AutoMirrored.Outlined.Chat),
-    Tab(FriendsHome, "Amigos", Icons.Rounded.Group, Icons.Outlined.Group),
-    Tab(You, "Você", Icons.Rounded.AccountCircle, Icons.Outlined.AccountCircle),
+    Tab(Servers, "Servidores", Icons.Outlined.GridView),
+    Tab(Messages, "Mensagens", Icons.Outlined.ChatBubbleOutline),
+    Tab(FriendsHome, "Amigos", Icons.Outlined.Group),
+    Tab(You, "Você", null),
 )
 
 @Composable
@@ -163,7 +165,7 @@ private fun Main(target: Any?, onOpened: () -> Unit) {
             ) { Screens() }
             AnimatedVisibility(room != null) { if (room != null) CallBar(room, tab == null) { nav.navigate(CallRoute) } }
             AnimatedVisibility(tab != null) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
                     Tabs.forEach { item ->
                         val count = when (item.route) {
                             Servers -> store.servers.orEmpty().sumOf { store.unreadIn(it.id) }
@@ -171,8 +173,9 @@ private fun Main(target: Any?, onOpened: () -> Unit) {
                             FriendsHome -> store.friends?.incoming?.size ?: 0
                             else -> 0
                         }
+                        val selected = item == tab
                         NavigationBarItem(
-                            item == tab,
+                            selected,
                             {
                                 nav.navigate(item.route) {
                                     popUpTo(Servers) { saveState = true }
@@ -180,11 +183,19 @@ private fun Main(target: Any?, onOpened: () -> Unit) {
                                 }
                             },
                             icon = {
-                                BadgedBox({ if (count > 0) Badge(containerColor = Brand, contentColor = OnBrand) { Text(if (count > 99) "99+" else "$count") } }) {
-                                    Icon(if (item == tab) item.on else item.off, null)
+                                BadgedBox({ if (count > 0) Badge(containerColor = noxxie.danger, contentColor = Color.White) { Text(if (count > 99) "99+" else "$count") } }) {
+                                    val me = store.me
+                                    if (item.icon != null) Icon(item.icon, null)
+                                    else if (me != null) Avatar(me, 24.dp)
+                                    else Icon(Icons.Outlined.AccountCircle, null)
                                 }
                             },
-                            label = { Text(item.label, maxLines = 1) },
+                            label = { Text(item.label, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onSurface, selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
                         )
                     }
                 }
@@ -257,6 +268,8 @@ private fun Screens() = NavHost(
     composable<ImportDiscord> { ImportDiscordScreen() }
     composable<Files> { FilesScreen() }
     composable<About> { AboutScreen() }
+    composable<ProRoute> { ProScreen() }
+    composable<ProBadgeRoute> { ProBadgeScreen() }
 }
 
 /** Chamada em andamento, em qualquer tela. */

@@ -6,14 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -23,9 +20,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.noxxie.android.data.Call
 import dev.noxxie.android.data.CallStatus
@@ -60,7 +63,6 @@ fun CallScreen() {
     val room = call.room
     var chosen by remember { mutableStateOf<VoiceParticipant?>(null) }
     var reacting by remember { mutableStateOf(false) }
-    var focused by remember { mutableStateOf<String?>(null) }
     val camera = rememberPermission(Manifest.permission.CAMERA, "Permita a câmera nas configurações do Android para ligar o vídeo.", call::toggleCamera)
     val view = LocalView.current
     DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
@@ -68,50 +70,53 @@ fun CallScreen() {
     if (room == null) return
 
     val people = call.participants
-    val sharing = people.filter { it.peerId in call.screens }
-    val focus = sharing.firstOrNull { it.peerId == focused } ?: sharing.firstOrNull()
-    val other = people.singleOrNull { it.peerId != call.peerId }?.takeIf { people.size == 2 && focus == null }
-
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
-        Row(Modifier.padding(4.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ nav.popBackStack() }) { Icon(Icons.Rounded.KeyboardArrowDown, "Minimizar chamada", Modifier.size(30.dp)) }
-            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                Text(room.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(store.server(room.serverId)?.name, callStatus(call)).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            IconButton({ nav.navigate(Chat(room.id)) }) { Icon(Icons.AutoMirrored.Rounded.Chat, "Abrir conversa da sala") }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
-            when {
-                focus != null -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.fillMaxWidth().weight(1f).clip(MaterialTheme.shapes.large).background(Color.Black)) {
-                        call.screens[focus.peerId]?.let { VideoView(it, Modifier.fillMaxSize(), fit = true) }
-                        Row(Modifier.align(Alignment.BottomStart).padding(10.dp).background(Color(0xB31B1B1B), CircleShape).padding(10.dp, 4.dp)) { Text("Tela de ${focus.user.name}", color = Color.White, style = MaterialTheme.typography.labelMedium) }
+    Scaffold(
+        topBar = {
+            TopBar({ nav.popBackStack() }, "Minimizar chamada", title = {
+                Row(Modifier.weight(1f).padding(start = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).background(if (call.status == CallStatus.CONNECTED) noxxie.speaking else noxxie.subtle, CircleShape))
+                    Column(Modifier.weight(1f)) {
+                        Text(room.name, fontSize = 20.sp, lineHeight = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(store.server(room.serverId)?.name, callStatus(call)).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
-                    if (sharing.size > 1) Segments(sharing.map { it.peerId to it.user.name.substringBefore(' ') }, focus.peerId) { focused = it }
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) { people.take(5).forEach { person -> Box(Modifier.clickable { chosen = person }) { Avatar(person.user, 56.dp, ring = person.peerId in call.speaking) } } }
+                    if (people.any { it.screen }) Tag("AO VIVO", noxxie.danger, Color.White)
                 }
-                other != null -> OneOnOne(other, call) { chosen = other }
-                else -> LazyVerticalGrid(GridCells.Fixed(if (people.size <= 2) 1 else 2), Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(people, { it.peerId }) { Tile(it, call, if (people.size <= 2) 1.3f else .95f) { chosen = it } }
-                    if (people.size == 1) item { Text("Só você por aqui. Chame alguém pelo perfil da pessoa.", Modifier.padding(16.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
+            }) {
+                room.serverId?.let { server -> BarButton(Icons.Rounded.PersonAddAlt, "Convidar para a sala") { nav.navigate(InvitePeople(server)) } }
+            }
+        },
+        bottomBar = {
+            Column(Modifier.navigationBarsPadding()) {
+                AnimatedContent(reacting, label = "reações") { open ->
+                    if (open) Row(Modifier.fillMaxWidth().padding(12.dp, 0.dp, 12.dp, 4.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(4.dp), Arrangement.SpaceBetween) {
+                        Call.EMOJI.forEach { (id, emoji) -> Box(Modifier.size(42.dp).clip(CircleShape).clickable { call.react(id); reacting = false }, Alignment.Center) { Text(emoji, style = MaterialTheme.typography.titleLarge) } }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp, 10.dp, 12.dp, 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    val silent = call.muted || call.serverMuted || call.deafened
+                    Control(if (silent) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (silent) "Ligar microfone" else "Desligar microfone", silent, call::toggleMute)
+                    Control(Icons.Rounded.Videocam, if (call.camera) "Desligar câmera" else "Ligar câmera", call.camera, camera)
+                    if (call.camera) Control(Icons.Rounded.Cameraswitch, "Virar câmera", false, call::flipCamera)
+                    else Control(Icons.AutoMirrored.Rounded.VolumeUp, if (call.speaker) "Usar o fone do aparelho" else "Usar o alto-falante", call.speaker, call::toggleSpeaker)
+                    Control(Icons.Rounded.SentimentSatisfied, "Reagir", reacting) { reacting = !reacting }
+                    FilledIconButton(call::leave, Modifier.size(96.dp, 56.dp), shape = RoundedCornerShape(16.dp), colors = IconButtonDefaults.filledIconButtonColors(noxxie.danger, Color.White)) { Icon(Icons.Rounded.CallEnd, "Sair da chamada", Modifier.size(26.dp)) }
                 }
             }
-        }
-        AnimatedContent(reacting, label = "reações") { open ->
-            if (open) Row(Modifier.fillMaxWidth().padding(12.dp, 0.dp, 12.dp, 12.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape).padding(4.dp), Arrangement.SpaceBetween) {
-                Call.EMOJI.forEach { (id, emoji) -> Box(Modifier.size(42.dp).clip(CircleShape).clickable { call.react(id); reacting = false }, Alignment.Center) { Text(emoji, style = MaterialTheme.typography.titleLarge) } }
+        },
+        contentWindowInsets = WindowInsets.statusBars,
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 8.dp, 16.dp, 16.dp)) {
+            Stage(call) { chosen = it }
+            if (people.size == 1) Text("Só você por aqui. Chame alguém pelo perfil da pessoa.", Modifier.padding(top = 12.dp), noxxie.subtle, style = MaterialTheme.typography.bodyMedium)
+            Text("Na sala · ${people.size}", Modifier.padding(12.dp, 18.dp, 12.dp, 2.dp).semantics { heading() }, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
+            Column(Modifier.padding(top = 4.dp).layout { measurable, constraints ->
+                // A lista ocupa a largura toda, como os grupos do Android.
+                val wide = constraints.copy(maxWidth = constraints.maxWidth + 32.dp.roundToPx(), minWidth = constraints.maxWidth + 32.dp.roundToPx())
+                val placeable = measurable.measure(wide)
+                layout(constraints.maxWidth, placeable.height) { placeable.place(-16.dp.roundToPx(), 0) }
+            }.background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = 4.dp)) {
+                people.forEach { person -> Participant(person, call) { chosen = person } }
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(12.dp, 4.dp, 12.dp, 16.dp), Arrangement.SpaceEvenly) {
-            val silent = call.muted || call.serverMuted
-            Control(if (silent) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (silent) "Ativar microfone" else "Silenciar microfone", silent, call::toggleMute)
-            Control(if (call.camera) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff, if (call.camera) "Desligar câmera" else "Ligar câmera", call.camera, camera)
-            if (call.camera) Control(Icons.Rounded.Cameraswitch, "Virar câmera", false, call::flipCamera)
-            else Control(if (call.speaker) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.PhoneInTalk, if (call.speaker) "Usar o fone do aparelho" else "Usar o alto-falante", call.speaker, call::toggleSpeaker)
-            Control(if (call.deafened) Icons.Rounded.HeadsetOff else Icons.Rounded.Headset, if (call.deafened) "Ativar áudio recebido" else "Desativar áudio recebido", call.deafened, call::toggleDeafen)
-            Control(Icons.Rounded.AddReaction, "Reagir", reacting) { reacting = !reacting }
-            FilledIconButton(call::leave, Modifier.size(54.dp), colors = IconButtonDefaults.filledIconButtonColors(Color(0xFFD12A37), Color.White)) { Icon(Icons.Rounded.CallEnd, "Sair da chamada") }
         }
     }
     chosen?.let { PersonSheet(it, room) { chosen = null } }
@@ -128,44 +133,93 @@ private fun callStatus(call: Call): String {
     }
 }
 
+/** Botão da chamada (`.cbtn`): tonal, quadrado arredondado; branco quando ligado. */
 @Composable
 private fun Control(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) = FilledIconButton(
-    onClick, Modifier.size(54.dp),
+    onClick, Modifier.size(64.dp, 56.dp).semantics { selected = active }, shape = RoundedCornerShape(16.dp),
     colors = if (active) IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface)
     else IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurface),
 ) { Icon(icon, label) }
 
-/** Com uma pessoa só do outro lado, ela ocupa a tela e você fica no canto. */
+/** Um bloco do palco: tela, câmera ou o avatar de quem está só no áudio. */
+private class StageTile(val key: String, val person: VoiceParticipant, val video: VideoTrack?, val screen: Boolean = false, val local: Boolean = false)
+
+/** O palco: um bloco grande (tela compartilhada ou quem fala) e os outros numa grade de três. */
 @Composable
-private fun OneOnOne(person: VoiceParticipant, call: Call, onOpen: () -> Unit) = Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.extraLarge).clickable(onClickLabel = "Opções de ${person.user.name}", onClick = onOpen)) {
-    val video = call.cameras[person.peerId]
-    if (video != null) VideoView(video, Modifier.fillMaxSize())
-    else Column(Modifier.align(Alignment.Center), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-        Avatar(person.user, 148.dp, ring = person.peerId in call.speaking)
-        Text(person.user.name, style = MaterialTheme.typography.headlineMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { VoiceFlags(person) }
-        if (call.muted) Tag("Você está no mudo", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+private fun Stage(call: Call, onOpen: (VoiceParticipant) -> Unit) {
+    val store = LocalStore.current
+    val tiles = buildList {
+        call.participants.forEach { p -> call.screens[p.peerId]?.let { add(StageTile("s" + p.peerId, p, it, screen = true)) } }
+        call.participants.forEach { p ->
+            val self = p.peerId == call.peerId
+            val video = if (self) call.localVideo else call.cameras[p.peerId]
+            add(StageTile("c" + p.peerId, p, video, local = self))
+        }
     }
-    call.reactions[person.peerId]?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(24.dp), style = MaterialTheme.typography.displaySmall) }
-    call.localVideo?.let { VideoView(it, Modifier.align(Alignment.BottomEnd).padding(16.dp).size(110.dp, 150.dp).clip(MaterialTheme.shapes.large), LocalStore.current.prefs.run { mirrorPreview && frontCamera }, above = true) }
+    if (tiles.isEmpty()) return
+    val others = tiles.filter { !it.local }
+    val featured = tiles.firstOrNull { it.screen } ?: others.firstOrNull { it.person.peerId in call.speaking } ?: others.firstOrNull() ?: tiles.first()
+    val rest = tiles.filter { it !== featured }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StageBox(featured, call, false, Modifier.fillMaxWidth().aspectRatio(16f / 10f), store.prefs.run { mirrorPreview && frontCamera }) { onOpen(featured.person) }
+        rest.chunked(3).forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                line.forEach { tile -> StageBox(tile, call, true, Modifier.weight(1f).aspectRatio(4f / 3f), store.prefs.run { mirrorPreview && frontCamera }) { onOpen(tile.person) } }
+                repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
 }
 
 @Composable
-private fun Tile(person: VoiceParticipant, call: Call, ratio: Float, onOpen: () -> Unit) {
-    val store = LocalStore.current
+private fun StageBox(tile: StageTile, call: Call, compact: Boolean, modifier: Modifier, mirror: Boolean, onOpen: () -> Unit) {
+    val shape = RoundedCornerShape(if (compact) 14.dp else 22.dp)
+    val speaking = tile.person.peerId in call.speaking && !tile.screen
+    val muted = if (tile.local) call.muted else tile.person.muted || tile.person.serverMuted
+    Box(
+        modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(if (speaking) Modifier.border(if (compact) 2.dp else 3.dp, noxxie.speaking, shape) else Modifier)
+            .clickable(!tile.local, "Opções de ${tile.person.user.name}", onClick = onOpen), Alignment.Center,
+    ) {
+        if (tile.video != null) VideoView(tile.video, Modifier.fillMaxSize().then(if (tile.screen) Modifier.background(Color.Black) else Modifier), tile.local && mirror, fit = tile.screen)
+        else Avatar(tile.person.user, if (compact) 34.dp else 76.dp)
+        call.reactions[tile.person.peerId]?.takeIf { !tile.screen }?.let { Text(it, Modifier.align(Alignment.TopCenter).padding(8.dp), style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall) }
+        Row(Modifier.align(Alignment.BottomStart).padding(if (compact) 5.dp else 8.dp).background(Color(0x99000000), CircleShape).padding(if (compact) 6.dp else 8.dp, 3.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            if (tile.screen) Icon(Icons.Rounded.DesktopWindows, null, Modifier.size(12.dp), Color.White)
+            Text(if (tile.screen) "Tela de ${tile.person.user.name}" else if (tile.local) "Você" else tile.person.user.name, color = Color.White, fontSize = if (compact) 10.sp else 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (muted && !tile.screen) Box(Modifier.align(Alignment.TopEnd).padding(if (compact) 5.dp else 8.dp).background(Color(0x99000000), CircleShape).padding(if (compact) 5.dp else 6.dp)) {
+            Icon(Icons.Rounded.MicOff, "Microfone desligado", Modifier.size(if (compact) 10.dp else 12.dp), noxxie.dangerText)
+        }
+    }
+}
+
+/** Uma pessoa na lista "Na sala". */
+@Composable
+private fun Participant(person: VoiceParticipant, call: Call, onOpen: () -> Unit) {
     val self = person.peerId == call.peerId
     val speaking = person.peerId in call.speaking
-    Box(
-        Modifier.fillMaxWidth().aspectRatio(ratio).clip(MaterialTheme.shapes.extraLarge).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(if (speaking) Modifier.border(3.dp, noxxie.online, MaterialTheme.shapes.extraLarge) else Modifier).clickable(!self, "Opções de ${person.user.name}", onClick = onOpen), Alignment.Center,
-    ) {
-        val video = if (self) call.localVideo else call.cameras[person.peerId]
-        if (video != null) VideoView(video, Modifier.fillMaxSize(), self && store.prefs.mirrorPreview && store.prefs.frontCamera) else Avatar(person.user, 84.dp)
-        call.reactions[person.peerId]?.let { Text(it, Modifier.align(Alignment.TopEnd).padding(14.dp), style = MaterialTheme.typography.headlineLarge) }
-        Row(Modifier.align(Alignment.BottomStart).padding(10.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = .85f), CircleShape).padding(10.dp, 5.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-            Text(person.user.name + if (self) " (você)" else "", Modifier.weight(1f, false), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            VoiceFlags(if (self) person.copy(muted = call.muted, deafened = call.deafened) else person)
-        }
+    val muted = if (self) call.muted else person.muted
+    val deafened = if (self) call.deafened else person.deafened
+    val detail = listOfNotNull(
+        if (self) "Você" else null,
+        when {
+            person.serverMuted -> "Silenciado pela moderação"
+            speaking -> "Falando"
+            person.screen -> "Compartilhando a tela"
+            person.camera -> "Câmera ligada"
+            deafened -> "Som desligado"
+            muted -> "Microfone desligado"
+            !self -> "Ouvindo"
+            else -> null
+        },
+    ).joinToString(" · ")
+    ListRow(minHeight = 60.dp, onClick = if (self) null else onOpen) {
+        Avatar(person.user, 32.dp, ring = speaking)
+        RowText(person.user.name, detail, subtitleColor = if (speaking) noxxie.speaking else MaterialTheme.colorScheme.onSurfaceVariant)
+        if (person.screen) Icon(Icons.Rounded.DesktopWindows, "Compartilhando a tela", Modifier.size(18.dp), noxxie.subtle)
+        if (deafened) Icon(Icons.Rounded.HeadsetOff, "Som desligado", Modifier.size(18.dp), noxxie.dangerText)
+        if (muted || person.serverMuted) Icon(Icons.Rounded.MicOff, "Microfone desligado", Modifier.size(18.dp), noxxie.dangerText)
     }
 }
 
