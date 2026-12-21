@@ -32,6 +32,22 @@ data class User(
     val language: String? = null,
     /** Conta excluída; as mensagens continuam nos servidores. */
     val removed: Boolean = false,
+
+    // Plano Pro. Tudo opcional: servidores antigos não mandam.
+    /** Selo visível: a pessoa é Pro e escolheu mostrar (omitido nos outros casos). */
+    val pro: Boolean? = null,
+    /** Lugares do selo (`profile`, `messages`, `members`), só com [pro] ou na própria conta. */
+    val proBadgeIn: List<String>? = null,
+    /** Só na própria conta: `free` ou `pro` (Pro vencido volta a ser grátis). */
+    val plan: String? = null,
+    /** Só na própria conta: fim do Pro, ou null sem data para acabar. */
+    val proUntil: String? = null,
+    /** Só na própria conta: quando o Pro foi concedido. */
+    val proSince: String? = null,
+    /** Só na própria conta, com Pro ativo: `beta` (grátis durante o beta) ou `admin`. */
+    val proSource: String? = null,
+    /** Só na própria conta: mostrar o selo Pro. */
+    val showProBadge: Boolean? = null,
 )
 
 @Serializable

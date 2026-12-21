@@ -61,8 +61,10 @@ Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o sit
 - **Imagens:** Coil com GIF. As URLs `/api/files/...` passam por `mediaUrl()`, não exigem token e
   redirecionam para o bucket.
 - **Voz:** WebRTC (`io.github.webrtc-sdk:android`) e serviço em primeiro plano com tipos `microphone` e `camera`.
-- **Visual:** tokens de `apps/desktop/src/styles/tokens.css`: marca `#D4F542`, fundo escuro `#1B1B1B`,
-  superfície `#242424`, fonte Plus Jakarta Sans. Textos só em pt-BR por enquanto.
+- **Visual:** telas do protótipo "Noxxie — telas do app" (aba Android, `android-m3.css`) com os tokens
+  Volt Lime: marca `#D4F542`, fundo `#1A1A1A`, superfície `#1E1E1E`, Material 3 com Roboto. As peças
+  comuns (barra de 64 dp, título grande, listas de largura total, FAB, cápsulas) ficam em `ui/Kit.kt`.
+  Textos só em pt-BR por enquanto.
 - **Nome do pacote:** `dev.noxxie.android`, seguindo `dev.noxxie.desktop` e `dev.noxxie.ios`.
 
 ## Telas e API

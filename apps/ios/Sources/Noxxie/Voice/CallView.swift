@@ -9,6 +9,8 @@ struct CallView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @State private var inviting = false
+    @State private var reacting = false
 
     var body: some View {
         ScrollView {
@@ -33,13 +35,35 @@ struct CallView: View {
             } center: {
                 title
             } trailing: {
-                EmptyView()
+                if let server = app.servers.first(where: { $0.id == voice.channel?.serverId }) {
+                    GlassIconButton(symbol: "person.badge.plus", label: "Convidar") { inviting = true }
+                        .sheet(isPresented: $inviting) { InviteSheet(server: server) }
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            CallControls()
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
+            VStack(spacing: 8) {
+                if reacting {
+                    HStack(spacing: 0) {
+                        ForEach(VoiceReactions.all, id: \.id) { reaction in
+                            Button {
+                                voice.react(reaction.id)
+                                reacting = false
+                            } label: {
+                                Text(reaction.emoji).font(.title2).frame(maxWidth: .infinity, minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .glass(in: Capsule(), interactive: false)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                CallControls(reacting: $reacting)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .animation(.easeOut(duration: 0.2), value: reacting)
         }
         .overlay(alignment: .top) { NoticeBanner() }
         .background(Theme.sunken.ignoresSafeArea())
@@ -236,6 +260,15 @@ private struct StageTile: View {
                     .padding(compact ? 5 : 8)
             }
         }
+        .overlay(alignment: .top) {
+            if !isScreen, let peerId, let emoji = voice.reactions[peerId] {
+                Text(emoji)
+                    .font(.system(size: compact ? 24 : 40))
+                    .padding(compact ? 4 : 8)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: peerId.flatMap { voice.reactions[$0] })
         .contentShape(shape)
         .onTapGesture {
             if case .video(let video) = tile { voice.focusedVideo = video.id }
@@ -253,6 +286,9 @@ private struct StageTile: View {
         }
     }
 
+    private var isScreen: Bool {
+        if case .video(let video) = tile { video.source == .screen } else { false }
+    }
     private var isVideo: Bool {
         if case .video = tile { true } else { false }
     }
@@ -340,9 +376,10 @@ private struct ParticipantRow: View {
     }
 }
 
-/// Microfone, câmera, alto-falante, som e sair, numa cápsula de vidro.
+/// Microfone, câmera, alto-falante, reagir e sair, numa cápsula de vidro.
 struct CallControls: View {
     @Environment(VoiceModel.self) private var voice
+    @Binding var reacting: Bool
 
     var body: some View {
         let micOff = voice.muted || voice.deafened || voice.serverMuted
@@ -358,8 +395,8 @@ struct CallControls: View {
             CallButton(label: "Alto-falante", symbol: voice.speakerOn ? "speaker.wave.3.fill" : "speaker.wave.1",
                        on: voice.speakerOn) { voice.toggleSpeaker() }
             Spacer(minLength: 4)
-            CallButton(label: voice.deafened ? "Ligar som" : "Desligar som",
-                       symbol: voice.deafened ? "headphones.slash" : "headphones", on: voice.deafened) { voice.toggleDeafen() }
+            CallButton(label: "Reagir", symbol: "face.smiling", on: reacting) { reacting.toggle() }
+                .disabled(voice.status != .connected)
             Spacer(minLength: 4)
             CallButton(label: "Sair da chamada", symbol: "phone.down.fill", on: false, leave: true) { voice.leave() }
         }

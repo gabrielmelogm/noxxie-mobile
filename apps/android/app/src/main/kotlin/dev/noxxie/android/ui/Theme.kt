@@ -13,70 +13,78 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.noxxie.android.R
 import dev.noxxie.android.data.ThemeMode
 
 val Brand = Color(0xFFD4F542)
 val OnBrand = Color(0xFF1B1B1B)
 
-/** Cores do noxxie que o Material não tem, de `tokens.css` do desktop. */
+/** Cores do noxxie que o Material não tem: tokens Volt Lime do protótipo (`vox-tokens.css`). */
 @Immutable
 data class NoxxieColors(
     val brandSoft: Color, val brandText: Color, val subtle: Color,
     val online: Color, val idle: Color, val offline: Color,
     val successSoft: Color, val successText: Color, val warningSoft: Color, val warningText: Color,
+    /** `--fill`, `--fill-hover` e `--line`. */
+    val fill: Color, val fillHover: Color, val line: Color,
+    /** Vermelho dos contadores e da linha de novas mensagens. */
+    val danger: Color, val dangerText: Color,
+    /** Contorno de quem fala e das salas com gente. */
+    val speaking: Color,
 )
 
 private val Dark = NoxxieColors(
-    Color(0xFF2E3315), Color(0xFFD4F542), Color(0xFF9A9C96), Color(0xFF2DC56C), Color(0xFFF0B232), Color(0xFF8A8B86),
-    Color(0xFF16301F), Color(0xFF5DD38E), Color(0xFF33270F), Color(0xFFF0B232),
+    brandSoft = Color(0xFF343D20), brandText = Color(0xFFD4F542), subtle = Color(0xFFA3A3A3),
+    online = Color(0xFF2DC56C), idle = Color(0xFFF0B232), offline = Color(0xFF8A8A8A),
+    successSoft = Color(0xFF203526), successText = Color(0xFF5DD38E), warningSoft = Color(0xFF392E18), warningText = Color(0xFFF0B232),
+    fill = Color(0xFF303030), fillHover = Color(0xFF404040), line = Color(0xFF383838),
+    danger = Color(0xFFC62836), dangerText = Color(0xFFFF8A8F), speaking = Color(0xFFD4F542),
 )
 private val Light = NoxxieColors(
-    Color(0xFFEEF8C8), Color(0xFF4D5E0A), Color(0xFF6B6E73), Color(0xFF23A55A), Color(0xFFB87A00), Color(0xFF7E7F7A),
-    Color(0xFFDFF5E8), Color(0xFF157A3F), Color(0xFFFBF0D9), Color(0xFF8A5A00),
+    brandSoft = Color(0xFFEEF8CC), brandText = Color(0xFF556600), subtle = Color(0xFF666666),
+    online = Color(0xFF1F9A52), idle = Color(0xFFB87A00), offline = Color(0xFF767676),
+    successSoft = Color(0xFFE0F5E8), successText = Color(0xFF157A3F), warningSoft = Color(0xFFFCF0D6), warningText = Color(0xFF8A5A00),
+    fill = Color(0xFFECECEA), fillHover = Color(0xFFDEDEDB), line = Color(0xFFE4E4E1),
+    danger = Color(0xFFC62836), dangerText = Color(0xFFB81F2D), speaking = Color(0xFF6F8C00),
 )
 
+// Papéis do Material 3 como em `android-m3.css`: fundo `--surface-sunken`, barra de navegação
+// `--surface`, campos `--surface-raised`, indicador e botões tonais com a marca a 22%.
 private val DarkScheme = darkColorScheme(
     primary = Brand, onPrimary = OnBrand, primaryContainer = Brand, onPrimaryContainer = OnBrand,
-    secondary = Color(0xFFB4B5B0), onSecondary = OnBrand, secondaryContainer = Dark.brandSoft, onSecondaryContainer = Dark.brandText,
+    secondary = Color(0xFFC7C7C7), onSecondary = OnBrand, secondaryContainer = Color(0xFF4F562E), onSecondaryContainer = Color.White,
     tertiary = Dark.online, onTertiary = OnBrand,
-    background = Color(0xFF1B1B1B), onBackground = Color(0xFFF5F5F2), surface = Color(0xFF1B1B1B), onSurface = Color(0xFFF5F5F2),
-    surfaceVariant = Color(0xFF2F2F2F), onSurfaceVariant = Color(0xFFB4B5B0), surfaceTint = Color.Transparent,
-    surfaceContainerLowest = Color(0xFF161616), surfaceContainerLow = Color(0xFF202020), surfaceContainer = Color(0xFF242424),
-    surfaceContainerHigh = Color(0xFF2A2A2A), surfaceContainerHighest = Color(0xFF2F2F2F),
-    outline = Color(0xFF5A5B57), outlineVariant = Color(0xFF303030),
-    error = Color(0xFFFF8A8F), onError = OnBrand, errorContainer = Color(0xFF3D1A20), onErrorContainer = Color(0xFFFF8A8F),
+    background = Color(0xFF1A1A1A), onBackground = Color.White, surface = Color(0xFF1A1A1A), onSurface = Color.White,
+    surfaceVariant = Color(0xFF303030), onSurfaceVariant = Color(0xFFC7C7C7), surfaceTint = Color.Transparent,
+    surfaceContainerLowest = Color(0xFF151515), surfaceContainerLow = Color(0xFF1C1C1C), surfaceContainer = Color(0xFF1E1E1E),
+    surfaceContainerHigh = Color(0xFF292929), surfaceContainerHighest = Color(0xFF333333),
+    outline = Color(0xFF8A8A8A), outlineVariant = Color(0xFF383838),
+    error = Color(0xFFFF8A8F), onError = OnBrand, errorContainer = Color(0xFF402126), onErrorContainer = Color(0xFFFF8A8F),
 )
 private val LightScheme = lightColorScheme(
     primary = Light.brandText, onPrimary = Color.White, primaryContainer = Brand, onPrimaryContainer = OnBrand,
-    secondary = Color(0xFF4A4C50), onSecondary = Color.White, secondaryContainer = Light.brandSoft, onSecondaryContainer = Light.brandText,
+    secondary = Color(0xFF4A4A4A), onSecondary = Color.White, secondaryContainer = Color(0xFFE2EFB0), onSecondaryContainer = Color(0xFF1A1A1A),
     tertiary = Light.online, onTertiary = Color.White,
-    background = Color.White, onBackground = Color(0xFF17181A), surface = Color.White, onSurface = Color(0xFF17181A),
-    surfaceVariant = Color(0xFFEDEDEB), onSurfaceVariant = Color(0xFF4A4C50), surfaceTint = Color.Transparent,
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF8F8F7), surfaceContainer = Color(0xFFF5F5F4),
-    surfaceContainerHigh = Color(0xFFF0F0EE), surfaceContainerHighest = Color(0xFFEDEDEB),
-    outline = Color(0xFF9A9B97), outlineVariant = Color(0xFFE8E8E6),
-    error = Color(0xFFC11F2D), onError = Color.White, errorContainer = Color(0xFFFBE4E6), onErrorContainer = Color(0xFFC11F2D),
+    background = Color(0xFFF5F5F4), onBackground = Color(0xFF1A1A1A), surface = Color(0xFFF5F5F4), onSurface = Color(0xFF1A1A1A),
+    surfaceVariant = Color(0xFFECECEA), onSurfaceVariant = Color(0xFF4A4A4A), surfaceTint = Color.Transparent,
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFAFAF9), surfaceContainer = Color.White,
+    surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE4E4E1),
+    outline = Color(0xFF8A8A8A), outlineVariant = Color(0xFFE4E4E1),
+    error = Color(0xFFB81F2D), onError = Color.White, errorContainer = Color(0xFFFBE4E6), onErrorContainer = Color(0xFFB81F2D),
 )
 
-private val Jakarta = FontFamily(listOf(400, 500, 600, 700, 800).map {
-    Font(R.font.plus_jakarta_sans, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
-})
-
-private fun style(size: Int, line: Int, weight: Int) =
-    TextStyle(fontFamily = Jakarta, fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(weight))
+// Roboto, a fonte do sistema, como nas telas de Android do protótipo.
+private fun style(size: Int, line: Int, weight: Int, tracking: Float = 0f) =
+    TextStyle(fontFamily = FontFamily.Default, fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(weight), letterSpacing = tracking.sp)
 
 private val Type = Typography(
-    displaySmall = style(34, 42, 800), headlineLarge = style(30, 38, 800), headlineMedium = style(26, 34, 800),
-    headlineSmall = style(23, 30, 800), titleLarge = style(20, 26, 700), titleMedium = style(16, 22, 700), titleSmall = style(14, 20, 700),
-    bodyLarge = style(16, 24, 500), bodyMedium = style(14, 20, 500), bodySmall = style(13, 18, 500),
-    labelLarge = style(14, 20, 600), labelMedium = style(12, 16, 600), labelSmall = style(11, 16, 600),
+    displaySmall = style(34, 42, 400), headlineLarge = style(30, 36, 400), headlineMedium = style(28, 36, 400),
+    headlineSmall = style(24, 32, 400), titleLarge = style(22, 28, 400), titleMedium = style(16, 24, 500, .15f), titleSmall = style(14, 20, 500, .1f),
+    bodyLarge = style(16, 24, 400, .16f), bodyMedium = style(14, 20, 400, .14f), bodySmall = style(12, 16, 400, .2f),
+    labelLarge = style(14, 20, 500, .14f), labelMedium = style(12, 16, 500, .4f), labelSmall = style(11, 16, 500, .5f),
 )
 
 private val LocalColors = staticCompositionLocalOf { Dark }

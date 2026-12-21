@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -157,25 +158,27 @@ fun StatusDot(status: PresenceStatus, modifier: Modifier = Modifier, size: Dp = 
     }
 }
 
+/** Ícone do servidor: iniciais sobre `--fill-hover`, ou sobre a marca quando tem novidade ou está aberto. */
 @Composable
-fun ServerIcon(name: String, icon: String?, size: Dp = 48.dp) {
+fun ServerIcon(name: String, icon: String?, size: Dp = 48.dp, highlighted: Boolean = false) {
     val store = LocalStore.current
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * .32f)).background(noxxie.brandSoft), Alignment.Center) {
-        Text(initials(name), color = noxxie.brandText, fontWeight = FontWeight.ExtraBold, fontSize = (size.value * .34f).sp, style = Tight)
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * .32f)).background(if (highlighted) Brand else noxxie.fillHover), Alignment.Center) {
+        Text(initials(name), color = if (highlighted) OnBrand else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.ExtraBold, fontSize = (size.value * .32f).sp, style = Tight)
         icon?.let { AsyncImage(store.api.mediaUrl(it), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
 
 @Composable
-fun ServerIcon(server: Server, size: Dp = 48.dp) = ServerIcon(server.name, server.icon, size)
+fun ServerIcon(server: Server, size: Dp = 48.dp, highlighted: Boolean = false) = ServerIcon(server.name, server.icon, size, highlighted)
 
 // ---- Estrutura ----
 
-/** Tela interna: barra do topo com voltar, e o conteúdo respeitando as barras do sistema. */
+/** Tela interna: barra do topo com voltar (64 dp, como no protótipo), e o conteúdo respeitando as barras do sistema. */
 @Composable
 fun Screen(
     title: String,
     subtitle: String? = null,
+    close: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     floating: @Composable () -> Unit = {},
     bottom: @Composable () -> Unit = {},
@@ -184,27 +187,40 @@ fun Screen(
     val nav = LocalNav.current
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    }
-                },
-                navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") } },
-                actions = actions,
-            )
+            if (close) TopBar(title = {
+                BarButton(Icons.Rounded.Close, "Fechar") { nav.popBackStack() }
+                BarTitle(title, subtitle)
+            }, actions = actions)
+            else TopBar({ nav.popBackStack() }, title = { BarTitle(title, subtitle) }, actions = actions)
         },
         floatingActionButton = floating, bottomBar = bottom,
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
     ) { padding -> Column(Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize(), content = content) }
+}
+
+/** Quanto os grupos podem passar da margem do pai para ocupar a largura toda. */
+val LocalBleed = compositionLocalOf { 0.dp }
+
+/** Estica até as bordas da tela, desfazendo a margem lateral do pai (`LocalBleed`). */
+@Composable
+fun Modifier.bleed(): Modifier {
+    val bleed = LocalBleed.current
+    return if (bleed == 0.dp) this else layout { measurable, constraints ->
+        val extra = (bleed * 2).roundToPx()
+        val width = constraints.maxWidth + extra
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed.roundToPx(), 0) }
+    }
 }
 
 /** Formulários e configurações: rola e sobe com o teclado. */
 @Composable
-fun Scrolling(spacing: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-    Arrangement.spacedBy(spacing), content = content,
-)
+fun Scrolling(spacing: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) = CompositionLocalProvider(LocalBleed provides 16.dp) {
+    Column(
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        Arrangement.spacedBy(spacing), content = content,
+    )
+}
 
 @Composable
 fun Heading(text: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) =
@@ -213,25 +229,26 @@ fun Heading(text: String, modifier: Modifier = Modifier, action: @Composable () 
         action()
     }
 
-/** Grupo de linhas no estilo das Configurações do Android. */
+/** Grupo de linhas (`.group` do protótipo): largura total, sem cartão, título na cor da marca. */
 @Composable
-fun Group(title: String? = null, footer: String? = null, content: @Composable ColumnScope.() -> Unit) = Column {
-    title?.let { Text(it, Modifier.padding(start = 12.dp, bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary) }
-    Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainer) { Column(content = content) }
-    footer?.let { Text(it, Modifier.padding(12.dp, 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+fun Group(title: String? = null, footer: String? = null, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.bleed()) {
+    title?.let { Text(it, Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 4.dp).semantics { heading() }, noxxie.brandText, style = MaterialTheme.typography.titleSmall) }
+    Column(content = content)
+    footer?.let { GroupFooter(it, Modifier.padding(bottom = 4.dp)) }
 }
 
+/** Uma linha de lista do Material 3: 56 dp, texto de 16 sp, sem seta. */
 @Composable
 fun Item(
     title: String, subtitle: String? = null, icon: ImageVector? = null, danger: Boolean = false, enabled: Boolean = true, chevron: Boolean = false,
     leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, maxLines: Int = 4, onClick: (() -> Unit)? = null,
 ) {
-    val color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val color = if (danger) noxxie.dangerText else MaterialTheme.colorScheme.onSurface
     ListItem(
-        headlineContent = { Text(title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = subtitle?.let { { Text(it, maxLines = maxLines, overflow = TextOverflow.Ellipsis) } },
         leadingContent = leading ?: icon?.let { { Icon(it, null) } },
-        trailingContent = trailing ?: if (chevron) ({ Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null) }) else null,
+        trailingContent = trailing,
         colors = ListItemDefaults.colors(containerColor = Color.Transparent, headlineColor = color, leadingIconColor = if (danger) color else MaterialTheme.colorScheme.onSurfaceVariant),
         modifier = Modifier.then(if (onClick != null) Modifier.clickable(enabled, onClick = onClick) else Modifier),
     )
@@ -239,7 +256,7 @@ fun Item(
 
 @Composable
 fun Toggle(title: String, subtitle: String? = null, icon: ImageVector? = null, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) = ListItem(
-    headlineContent = { Text(title, fontWeight = FontWeight.SemiBold) },
+    headlineContent = { Text(title) },
     supportingContent = subtitle?.let { { Text(it) } },
     leadingContent = icon?.let { { Icon(it, null) } },
     trailingContent = { Switch(checked, null, enabled = enabled) },
@@ -252,7 +269,7 @@ private fun Modifier.toggleableRow(checked: Boolean, enabled: Boolean, onChange:
 
 @Composable
 fun Choice(title: String, subtitle: String? = null, selected: Boolean, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) = ListItem(
-    headlineContent = { Text(title, fontWeight = FontWeight.SemiBold) },
+    headlineContent = { Text(title) },
     supportingContent = subtitle?.let { { Text(it) } },
     leadingContent = leading,
     trailingContent = { RadioButton(selected, null) },
@@ -262,7 +279,7 @@ fun Choice(title: String, subtitle: String? = null, selected: Boolean, leading: 
 
 @Composable
 fun CheckRow(title: String, checked: Boolean, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null, onChange: (Boolean) -> Unit) = ListItem(
-    headlineContent = { Text(title, fontWeight = FontWeight.SemiBold) },
+    headlineContent = { Text(title) },
     leadingContent = leading,
     trailingContent = { Checkbox(checked, null, enabled = enabled) },
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -291,10 +308,11 @@ fun Empty(icon: ImageVector, title: String, text: String? = null, modifier: Modi
     action()
 }
 
+/** Contador de não lidas (`Vox.Badge count`): vermelho, como no protótipo. */
 @Composable
 fun Badge(count: Int) {
-    if (count > 0) Box(Modifier.heightIn(min = 22.dp).widthIn(min = 22.dp).background(Brand, CircleShape).padding(horizontal = 6.dp), Alignment.Center) {
-        Text(if (count >= 100) "99+" else "$count", color = OnBrand, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+    if (count > 0) Box(Modifier.heightIn(min = 20.dp).widthIn(min = 20.dp).background(noxxie.danger, CircleShape).padding(horizontal = 6.dp), Alignment.Center) {
+        Text(if (count >= 100) "99+" else "$count", color = Color.White, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -343,15 +361,15 @@ fun <T> rememberLoaded(vararg keys: Any?, load: suspend () -> T): MutableState<T
 
 @Composable
 fun BrandButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) = Button(
-    onClick, modifier.heightIn(min = 52.dp), enabled && !busy,
+    onClick, modifier.heightIn(min = 48.dp), enabled && !busy,
     colors = ButtonDefaults.buttonColors(Brand, OnBrand),
 ) {
     when {
         busy -> CircularProgressIndicator(Modifier.size(20.dp), MaterialTheme.colorScheme.onSurface, 2.dp)
         icon != null -> Icon(icon, null, Modifier.size(20.dp))
     }
-    if (busy || icon != null) Spacer(Modifier.width(10.dp))
-    Text(text, style = MaterialTheme.typography.titleMedium)
+    if (busy || icon != null) Spacer(Modifier.width(8.dp))
+    Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
 }
 
 @Composable
@@ -365,13 +383,9 @@ fun Confirm(title: String, text: String, action: String, danger: Boolean = true,
     text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(text); extra() } },
 )
 
+/** Busca em cápsula do protótipo, sem margem própria. */
 @Composable
-fun SearchField(value: String, placeholder: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) = TextField(
-    value, onChange, modifier.fillMaxWidth(), placeholder = { Text(placeholder) }, singleLine = true, shape = CircleShape,
-    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-    trailingIcon = { if (value.isNotEmpty()) IconButton({ onChange("") }) { Icon(Icons.Rounded.Close, "Limpar busca") } },
-    colors = plainField(),
-)
+fun SearchField(value: String, placeholder: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) = PillField(value, placeholder, modifier, onChange)
 
 @Composable
 fun plainField() = TextFieldDefaults.colors(
@@ -383,7 +397,7 @@ fun plainField() = TextFieldDefaults.colors(
 fun <T> Segments(options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, onSelect: (T) -> Unit) =
     SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
         options.forEachIndexed { i, (value, label) ->
-            SegmentedButton(value == selected, { onSelect(value) }, SegmentedButtonDefaults.itemShape(i, options.size), icon = {}) { Text(label, maxLines = 1) }
+            SegmentedButton(value == selected, { onSelect(value) }, SegmentedButtonDefaults.itemShape(i, options.size), colors = SegmentedButtonDefaults.colors(activeContainerColor = MaterialTheme.colorScheme.secondaryContainer, activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer, activeBorderColor = MaterialTheme.colorScheme.outline, inactiveBorderColor = MaterialTheme.colorScheme.outline)) { Text(label, maxLines = 1) }
         }
     }
 

@@ -32,6 +32,8 @@ final class VoiceModel {
     private(set) var participants: [VoiceParticipant] = []
     /// Quem está falando agora, por peerId.
     private(set) var speaking: Set<String> = []
+    /// Reação de cada pessoa (por `peerId`), visível por alguns segundos.
+    private(set) var reactions: [String: String] = [:]
     private(set) var muted = false
     private(set) var deafened = false
     /// A moderação silenciou nosso microfone neste servidor.
@@ -90,6 +92,12 @@ final class VoiceModel {
         guard inCall else { return }
         send(.voiceRing(userId: user.id))
         notice = "Chamando \(user.name) para a sala…"
+    }
+
+    /// Reage na chamada; todos na sala veem por alguns segundos.
+    func react(_ id: String) {
+        guard inCall else { return }
+        send(.voiceReact(reaction: id))
     }
 
     /// A sala de voz em que alguém está agora, se o app sabe.
@@ -236,6 +244,7 @@ final class VoiceModel {
         deadline = nil
         participants = []
         speaking = []
+        reactions = [:]
         received = [:]
         focusedVideo = nil
         channel = nil
@@ -463,6 +472,13 @@ final class VoiceModel {
                 try? await Task.sleep(for: .milliseconds(ring.expiresInMs))
                 guard !Task.isCancelled, self?.ring == ring else { return }
                 self?.ring = nil
+            }
+        case let .voiceReaction(channelId, peerId, reaction):
+            guard channelId == channel?.id, let emoji = VoiceReactions.emoji(reaction) else { break }
+            reactions[peerId] = emoji
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                if self?.reactions[peerId] == emoji { self?.reactions[peerId] = nil }
             }
         case let .voiceRingEnded(callerId, _, channelId):
             if ring?.caller.id == callerId, ring?.channelId == channelId { ring = nil }

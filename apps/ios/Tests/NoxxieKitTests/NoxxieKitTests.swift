@@ -234,4 +234,14 @@ import Testing
     @Test func encodesTheRingCommand() throws {
         #expect(try RealtimeCommand.voiceRing(userId: "u2").encoded() == #"{"type":"voice.ring","userId":"u2"}"#)
     }
+
+    @Test func encodesAndDecodesCallReactions() throws {
+        #expect(try RealtimeCommand.voiceReact(reaction: "heart").encoded() == #"{"reaction":"heart","type":"voice.react"}"#)
+        let json = #"{"type":"voice.reaction","channelId":"c1","peerId":"p2","userId":"u2","reaction":"party"}"#
+        guard case let .voiceReaction(channelId, peerId, reaction) = try RealtimeEvent.decode(Data(json.utf8)) else {
+            Issue.record("esperava voice.reaction"); return
+        }
+        #expect(channelId == "c1" && peerId == "p2" && reaction == "party")
+        #expect(VoiceReactions.emoji("party") == "🎉")
+    }
 }

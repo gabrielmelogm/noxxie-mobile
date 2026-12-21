@@ -46,6 +46,8 @@ public enum RealtimeEvent: Sendable {
     /// Alguém na sala está chamando a pessoa.
     case voiceRing(VoiceRing)
     case voiceRingEnded(callerId: String, userId: String, channelId: String)
+    /// Alguém reagiu na chamada (`thumbsUp`, `heart`…), visível por alguns segundos.
+    case voiceReaction(channelId: String, peerId: String, reaction: String)
 
     /// Tipo que o app ainda não trata.
     case other(type: String)
@@ -116,6 +118,9 @@ public enum RealtimeEvent: Sendable {
         case "voice.ring.ended":
             let p = try payload(VoiceRingEnded.self)
             return .voiceRingEnded(callerId: p.caller.id, userId: p.user.id, channelId: p.channelId)
+        case "voice.reaction":
+            let p = try payload(VoiceReaction.self)
+            return .voiceReaction(channelId: p.channelId, peerId: p.peerId, reaction: p.reaction)
         default:
             return .other(type: envelope.type)
         }
@@ -143,6 +148,7 @@ public enum RealtimeEvent: Sendable {
     private struct VoiceLeft: Decodable { let channelId: String; let reason: String; let by: User?; let to: Channel? }
     private struct VoiceSignal: Decodable { let channelId: String; let peerId: String; let data: SignalPayload }
     private struct VoiceRingEnded: Decodable { let caller: User; let user: User; let channelId: String }
+    private struct VoiceReaction: Decodable { let channelId: String; let peerId: String; let reaction: String }
 }
 
 /// `voice.ring`: alguém chama a pessoa para a sala em que está.
@@ -171,6 +177,8 @@ public enum RealtimeCommand: Sendable, Equatable {
     case voiceRingDecline(callerId: String)
     /// Chama alguém do servidor para a sala de voz em que a pessoa está.
     case voiceRing(userId: String)
+    /// Reage na chamada; `reaction` é um id de `VoiceReactions.all`.
+    case voiceReact(reaction: String)
 
     public struct ResumeToken: Codable, Sendable, Equatable {
         public var peerId: String
@@ -232,7 +240,20 @@ public enum RealtimeCommand: Sendable, Equatable {
         case let .voiceRing(userId):
             struct Frame: Encodable { let type = "voice.ring"; let userId: String }
             data = try encoder.encode(Frame(userId: userId))
+        case let .voiceReact(reaction):
+            struct Frame: Encodable { let type = "voice.react"; let reaction: String }
+            data = try encoder.encode(Frame(reaction: reaction))
         }
         return String(decoding: data, as: UTF8.self)
     }
+}
+
+/// As reações da chamada que a API aceita, na ordem do seletor.
+public enum VoiceReactions {
+    public static let all: [(id: String, emoji: String)] = [
+        ("thumbsUp", "👍"), ("heart", "❤️"), ("laugh", "😂"), ("party", "🎉"),
+        ("clap", "👏"), ("fire", "🔥"), ("wow", "😮"), ("sad", "😢"),
+    ]
+
+    public static func emoji(_ id: String) -> String? { all.first { $0.id == id }?.emoji }
 }

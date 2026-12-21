@@ -367,3 +367,12 @@
 "Grátis enquanto durar a versão beta do app." = "Free for as long as the app is in beta.";
 "Bom dia! Entro na sala às 10h." = "Good morning! I'll join the room at 10.";
 "Lista de pessoas" = "Member list";
+"Esse é o começo da sua conversa com" = "This is the beginning of your conversation with";
+"Escrever para %@" = "Message %@";
+"%lld nova em %@" = "%1$lld new in %2$@";
+"%lld novas em %@" = "%1$lld new in %2$@";
+"Reagir" = "React";
+"%@ em comum" = "%@ in common";
+"Talvez você conheça" = "People you may know";
+"Pessoas dos seus servidores que ainda não são suas amigas." = "People from your servers who aren't your friends yet.";
+"%lld servidores em comum" = "%lld servers in common";

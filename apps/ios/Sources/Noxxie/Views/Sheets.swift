@@ -318,6 +318,8 @@ struct AddFriendSheet: View {
     @State private var searching = false
     @State private var sending: String?
     @State private var error: String?
+    /// Gente dos seus servidores que ainda não é amiga, com os servidores em comum.
+    @State private var suggestions: [(member: ServerMember, servers: [Server])] = []
 
     var body: some View {
         GlassSheet(title: "Adicionar amigo") {
@@ -333,6 +335,29 @@ struct AddFriendSheet: View {
             let trimmed = query.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty {
                 GroupFooter(text: "A pessoa recebe o pedido e escolhe se aceita.")
+                let shown = suggestions.filter { !known($0.member.user.id) }
+                if !shown.isEmpty {
+                    GroupHeader("Talvez você conheça")
+                    CardList(data: shown.map(\.member), separatorInset: 72) { member in
+                        let servers = shown.first { $0.member.id == member.id }?.servers ?? []
+                        HStack(spacing: 12) {
+                            AvatarView(user: member.user, size: 44, status: member.status)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(member.user.name).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                                Text(servers.count == 1
+                                     ? String(format: settingsString("%@ em comum", locale: locale), servers[0].name)
+                                     : String(format: settingsString("%lld servidores em comum", locale: locale), locale: locale, servers.count))
+                                    .font(.footnote).foregroundStyle(Theme.inkSubtle).lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            action(for: member.user)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 68)
+                    }
+                    GroupFooter(text: "Pessoas dos seus servidores que ainda não são suas amigas.")
+                }
             } else if searching && people.isEmpty {
                 ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
             } else if people.isEmpty {
@@ -358,6 +383,32 @@ struct AddFriendSheet: View {
             }
         }
         .task(id: query) { await search() }
+        .task { await suggest() }
+    }
+
+    private func known(_ id: String) -> Bool {
+        id == app.me?.id
+            || app.friends.friends.contains { $0.user.id == id }
+            || app.friends.incoming.contains { $0.user.id == id }
+            || app.friends.outgoing.contains { $0.user.id == id }
+    }
+
+    /// Lê os membros de alguns servidores e fica com quem aparece em mais deles.
+    private func suggest() async {
+        let servers = Array(app.servers.prefix(6))
+        let api = app.api
+        var seen: [String: (member: ServerMember, servers: [Server])] = [:]
+        await withTaskGroup(of: (Server, [ServerMember]).self) { group in
+            for server in servers {
+                group.addTask { (server, (try? await api.members(serverId: server.id)) ?? []) }
+            }
+            for await (server, members) in group {
+                for member in members where !known(member.user.id) {
+                    seen[member.user.id, default: (member, [])].servers.append(server)
+                }
+            }
+        }
+        suggestions = Array(seen.values.sorted { ($0.servers.count, $1.member.user.name) > ($1.servers.count, $0.member.user.name) }.prefix(5))
     }
 
     @ViewBuilder

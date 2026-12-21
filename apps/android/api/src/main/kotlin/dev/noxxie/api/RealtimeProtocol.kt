@@ -73,6 +73,10 @@ sealed interface RealtimeEvent {
     // Pessoas
     @Serializable @SerialName("user.updated") data class UserUpdated(val user: User) : RealtimeEvent
     @Serializable @SerialName("friends.changed") data object FriendsChanged : RealtimeEvent
+    /** Um admin mudou a configuração remota (limites ou preço): recarregar `/me` e `/config`. */
+    @Serializable @SerialName("config.updated") data object ConfigUpdated : RealtimeEvent
+    /** O plano da pessoa mudou (Pro concedido ou retirado): recarregar `/me`. */
+    @Serializable @SerialName("plan.updated") data object PlanUpdated : RealtimeEvent
     @Serializable @SerialName("presence.updated")
     data class PresenceUpdated(val userId: String, val status: PresenceStatus = PresenceStatus.OFFLINE) : RealtimeEvent
     @Serializable @SerialName("activity.updated")

@@ -64,6 +64,8 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     private var realtime = Realtime(api)
 
     var me by mutableStateOf<User?>(null); private set
+    /** Limites dos planos e preço do Pro (`GET /config`). Sem carregar, os padrões. */
+    var config by mutableStateOf(AppConfig()); private set
     var online by mutableStateOf(false); private set
     var status by mutableStateOf(PresenceStatus.ONLINE); private set
     var askDiscordConsent by mutableStateOf(false)
@@ -244,6 +246,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     private suspend fun loadAccount() = coroutineScope {
         listOf(
             async { me = api.me() },
+            async { loadConfig() },
             async { servers = api.servers() },
             async { loadDms() },
             async { friends = api.friends() },
@@ -330,6 +333,8 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             }
             is RealtimeEvent.DmCreated -> act { loadDms() }
             is RealtimeEvent.FriendsChanged -> act { refreshFriends() }
+            is RealtimeEvent.ConfigUpdated -> act { loadConfig(); me = api.me() }
+            is RealtimeEvent.PlanUpdated -> act { me = api.me() }
             is RealtimeEvent.PresenceUpdated -> {
                 members.keys.toList().forEach { id ->
                     members[id] = members.getValue(id).map { if (it.user.id == event.userId) it.copy(status = event.status) else it }
@@ -341,7 +346,14 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             is RealtimeEvent.ActivityUpdated ->
                 event.activity?.let { activities[event.userId] = it } ?: activities.remove(event.userId)
             is RealtimeEvent.UserUpdated -> {
-                if (event.user.id == me?.id) me = event.user.copy(email = me?.email, language = me?.language)
+                me?.takeIf { it.id == event.user.id }?.let { own ->
+                    // O evento traz o perfil público: os campos só da própria conta ficam.
+                    me = event.user.copy(
+                        email = own.email, language = own.language, plan = own.plan, proUntil = own.proUntil,
+                        proSince = own.proSince, proSource = own.proSource, showProBadge = own.showProBadge,
+                        proBadgeIn = event.user.proBadgeIn ?: own.proBadgeIn,
+                    )
+                }
                 members.keys.toList().forEach { id ->
                     members[id] = members.getValue(id).map { if (it.user.id == event.user.id) it.copy(user = event.user) else it }
                 }
@@ -605,6 +617,38 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     }
 
     fun profileChanged(user: User) { me = user }
+
+    // ---- Pro ----
+
+    /** Falha em silêncio: servidor antigo não tem `/config` e as telas usam os padrões. */
+    suspend fun loadConfig() { runCatching { api.config() }.onSuccess { config = it } }
+
+    /** Ativa o Pro grátis do beta. Com o beta encerrado (409), recarrega a configuração e repassa o erro. */
+    suspend fun startProTrial() {
+        try { me = api.startProTrial() }
+        catch (error: ApiException) { if (error.status == 409) loadConfig(); throw error }
+    }
+
+    private var badgeRevision = 0
+
+    /** Muda o selo na hora e confirma com a API; se falhar, volta como estava. */
+    fun setProBadge(show: Boolean? = null, places: List<ProBadgePlace>? = null) {
+        val previous = me ?: return
+        if (show == null && places == null) return
+        val ordered = places?.let(ProBadgePlace::normalized)
+        me = previous.copy(showProBadge = show ?: previous.showProBadge, proBadgeIn = ordered?.map { it.id } ?: previous.proBadgeIn)
+        val revision = ++badgeRevision
+        scope.launch {
+            try {
+                val user = api.updateProfile(showProBadge = show, proBadgeIn = ordered)
+                if (revision == badgeRevision) me = user
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
+                if (revision == badgeRevision) me = previous
+                notify(describe(error))
+            }
+        }
+    }
 
     // ---- Consultas ----
 
