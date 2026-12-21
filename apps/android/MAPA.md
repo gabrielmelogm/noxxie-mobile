@@ -1,0 +1,124 @@
+# noxxie para Android: mapa
+
+Base: [`gabrielmelogm/noxxie`](https://github.com/gabrielmelogm/noxxie), commit `133eb98` (15/12/2026).
+O app Android é mais um cliente da mesma API: mesmas contas, servidores e canais do desktop.
+
+## O que já existe aqui
+
+`:api` é um módulo Kotlin puro (sem Android), com testes que rodam na JVM:
+
+| Arquivo | Conteúdo | Origem no noxxie |
+|---|---|---|
+| `Models.kt` | Tipos da API | `packages/shared/src/index.ts` |
+| `NoxxieApi.kt` | Rotas HTTP, upload e erros | `apps/desktop/src/lib/api.ts`, `files.ts` |
+| `RealtimeProtocol.kt` | Eventos e comandos do WebSocket | `packages/shared/src/index.ts` |
+| `Realtime.kt` | Conexão, reconexão e retomada | `apps/desktop/src/lib/realtime.ts` |
+
+Ficaram de fora: `screen.*` (desenho na tela compartilhada) e `app.update` (versão do desktop), que
+chegam como `RealtimeEvent.Unknown`; e rotas que não são
+de cliente (`/releases/notify`, `/discord/callback`).
+
+`:app` é o aplicativo, em Jetpack Compose com Material 3, sem WebView: `data/` (estado, tempo real,
+login, chamada WebRTC, câmera) e `ui/` (telas). A versão de desenvolvimento tem um botão
+"Ver demonstração" no login, com dados de exemplo e sem rede.
+
+Gerar o APK: `JAVA_HOME=~/.local/jdk/jdk-21.0.13+9 ./gradlew :app:assembleDebug`
+(`assembleRelease` gera um APK sem assinatura; falta criar a chave de publicação).
+
+Testes do `:api`: `JAVA_HOME=~/.local/jdk/jdk-21.0.13+9 ./gradlew :api:test`
+
+## O que falta no backend
+
+### 1. Push (PR gabrielmelogm/noxxie#263)
+O PR envia pelo Firebase as mensagens, as entradas em salas e as chamadas (`voice.ring`). O app já recebe
+(`data/Push.kt`, `RingActivity.kt`). Enquanto o PR não entra, `GET /push/config` responde 404 e o app
+segue sem notificações com ele fechado.
+
+### 2. Login com Google (funciona, mas convém ajustar)
+`POST /auth/google` só aceita `platform: desktop` (redirect `http://127.0.0.1:<porta>`) ou `web`.
+- **Sem mexer na API:** usar o fluxo `desktop`: Custom Tab mais um servidor local temporário. É o que o
+  app faz. O retorno foi testado no emulador com uma página de login simulada, não com Google ou Discord reais. O app pode ser encerrado com o navegador aberto, e o login se
+  perde. Além disso, reusa no Android um client ID de desktop, algo que o Google pode restringir.
+- **Recomendado:** Credential Manager no app e uma rota que receba o ID token. Essa rota precisa
+  **verificar a assinatura** do token: o código atual só confere os claims, o que é seguro apenas
+  porque o token vem direto do Google.
+
+O login com Discord usa o mesmo retorno local (`platform: desktop`, `port`, `state`) e tem a mesma limitação.
+
+### 3. Links de convite
+Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o site precisa publicar
+`/.well-known/assetlinks.json`. Sem isso, dá para colar o link no app.
+
+## Arquitetura
+
+```
+:app   ui/ (Compose) → data/Store (estado observável em memória) → NoxxieApi e Realtime
+                     → data/Call (WebRTC) → data/CallService (serviço em primeiro plano)
+:api   cliente HTTP e WebSocket
+```
+
+- **Token:** cifrado com uma chave do Android Keystore e fora do backup (`Vault`, em `Prefs.kt`).
+- **Imagens:** Coil com GIF. As URLs `/api/files/...` passam por `mediaUrl()`, não exigem token e
+  redirecionam para o bucket.
+- **Voz:** WebRTC (`io.github.webrtc-sdk:android`) e serviço em primeiro plano com tipos `microphone` e `camera`.
+- **Visual:** tokens de `apps/desktop/src/styles/tokens.css`: marca `#D4F542`, fundo escuro `#1B1B1B`,
+  superfície `#242424`, fonte Plus Jakarta Sans. Textos só em pt-BR por enquanto.
+- **Nome do pacote:** `dev.noxxie.android`, seguindo `dev.noxxie.desktop` e `dev.noxxie.ios`.
+
+## Telas e API
+
+| Tela | HTTP | Tempo real |
+|---|---|---|
+| Entrar | `googleConfig`, `googleLogin`, `discordAuthStart`, `discordLogin`, `discordConsent` | |
+| Servidores e canais | `servers`, `channels`, `reads`, `mutes` | `server.*`, `channel.*`, `channels.changed`, `read.updated` |
+| Conversa | `messages`, `sendMessage`, `editMessage`, `deleteMessage`, `react`, `pin`, `pins`, `markRead` | `message.*`, `typing` |
+| Anexos e GIFs | `uploadFile`, `files`, `deleteFile`, `gifs` | |
+| DMs e amigos | `dms`, `openDm`, `friends`, `addFriend`, `acceptFriend`, `removeFriend` | `dm.created`, `friends.changed`, `presence.updated` |
+| Perfil | `profile`, `activities`, `updateProfile` | `user.updated`, `activity.updated` |
+| Busca | `search` | |
+| Convite | `previewInvite`, `joinInvite`, `shareInvite` | |
+| Sala de voz | `voiceConfig`, `voiceMute`, `voiceMove`, `voiceDisconnect` | `voice.*` |
+| Administração | membros, cargos, banimentos, convites, acesso a canais | `member.*`, `roles.updated` |
+| Configurações | `exportData`, `deleteAccount`, `logout`, `discord*` | `discord.*` |
+
+## Regras que o app precisa respeitar
+
+1. **Recarregar nos momentos certos:** dados da conta em `ready`; dados do servidor aberto em
+   `server.snapshot`. Antes disso, pode haver um buraco entre o HTTP e os eventos.
+2. **Ids de mensagem** são números de 64 bits em texto. Ordene com `toLong()`.
+3. **Envio:** gere o `clientId` uma vez e repita o mesmo ao tentar de novo; a API não duplica.
+4. **Deploy:** a API fecha o WebSocket com `1012`. `Realtime` volta em até 1 s e mantém o `peerId`;
+   numa chamada, envie `JoinVoice(resume = true)`.
+5. **Segundo plano:** WebSocket aberto significa "online" para os outros. Feche ao sair da tela,
+   exceto durante uma chamada.
+6. **Limites:** mensagem de 4000 caracteres; 10 arquivos por mensagem; 15 MB por arquivo e 1 GB por
+   pessoa; 10 mensagens a cada 10 s. Num `429`, espere `retryAfter`.
+7. **Permissões:** some os bits dos cargos da pessoa com os do @everyone; o dono pode tudo. A API
+   valida de qualquer forma; no app, isso só decide o que mostrar.
+
+### Voz
+As chamadas são ponto a ponto: uma `PeerConnection` por pessoa, com 8 por sala no padrão da API.
+- Quem tem o **menor** `peerId` faz a primeira oferta. Em colisão, quem tem o **maior** cede (*perfect negotiation*).
+- Guarde os candidatos ICE que chegarem antes da descrição remota.
+- `streams` diz se cada vídeo é `screen` ou `camera`; leia antes de aplicar a descrição.
+- `serverMuted`: pare de tocar a voz da pessoa.
+- Com muita gente, câmera e tela pesam no celular: cada vídeo é enviado uma vez por participante.
+  Use `screenPaused` para não receber a tela que não está visível.
+
+## O que falta no app
+
+1. **Ligar as notificações com o app fechado:** o app e a API estão prontos (PR gabrielmelogm/noxxie#263).
+   Faltam o merge, o projeto no Firebase e as variáveis no deploy. O app busca os dados do Firebase em
+   `GET /push/config`, então não precisa de `google-services.json` (`data/Push.kt`).
+2. **Enviar a tela do celular:** hoje o app só recebe a tela dos outros.
+3. **Inglês e espanhol:** a escolha de idioma vale para a conta, mas os textos do app estão em pt-BR.
+4. **Testes em aparelhos reais:** login do Discord (o do Google já funcionou), chamada em redes diferentes (TURN),
+   Bluetooth e recorte de pessoa no fundo da câmera.
+
+Chamada direta entre duas pessoas não existe na API: só em salas de servidores.
+
+## Antes de publicar
+
+- O repositório do noxxie não tem licença. Combine com o autor o uso do nome, da marca e da API de produção.
+- Para desenvolver, suba a API local (`npm run services:up` no noxxie) e passe outra `baseUrl` ao `NoxxieApi`.
+  No emulador, o computador é `10.0.2.2`.
