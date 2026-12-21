@@ -4,11 +4,6 @@ name: iOS
 # voz) em cada PR e em cada push no main que mexa no app do iPhone. É o mesmo
 # que apps/ios/scripts/test.sh: só o NoxxieKit, que compila no Linux sem o SDK do iOS.
 on:
-  push:
-    branches: [main]
-    paths:
-      - apps/ios/**
-      - .github/workflows/ios.yml
   pull_request:
     paths:
       - apps/ios/**
