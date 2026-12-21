@@ -1,12 +1,18 @@
-name: Testes
+name: iOS
 
 # Roda os testes do NoxxieKit (modelos, REST, realtime, convites, protocolo de
-# voz) em cada PR e em cada push no main. É o mesmo que scripts/test.sh: só o
-# NoxxieKit, que compila no Linux sem o SDK do iOS.
+# voz) em cada PR e em cada push no main que mexa no app do iPhone. É o mesmo
+# que apps/ios/scripts/test.sh: só o NoxxieKit, que compila no Linux sem o SDK do iOS.
 on:
-  pull_request:
   push:
     branches: [main]
+    paths:
+      - apps/ios/**
+      - .github/workflows/ios.yml
+  pull_request:
+    paths:
+      - apps/ios/**
+      - .github/workflows/ios.yml
   workflow_dispatch:
 
 permissions:
@@ -21,6 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     container: swift:6.4-noble
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/ios
     env:
       NOXXIE_KIT_ONLY: "1"
     steps:
@@ -28,8 +37,8 @@ jobs:
 
       - uses: actions/cache@v6
         with:
-          path: .build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          path: apps/ios/.build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/ios/Package.swift', 'apps/ios/Package.resolved') }}
           restore-keys: swiftpm-${{ runner.os }}-
 
       - name: Testes

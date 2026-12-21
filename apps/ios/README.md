@@ -46,7 +46,7 @@ Sources/Noxxie/          app SwiftUI
   Voice/                 chamadas: VoiceModel (WebRTC), Peer e as telas da chamada
   Views/                 servidores, DMs, amigos, perfil
 Tests/NoxxieKitTests/    testes do NoxxieKit
-scripts/                 test.sh e fix-swift-arch.sh
+scripts/                 setup.sh, test.sh e fix-swift-arch.sh
 ```
 
 O app conversa com `https://api.noxxie.io/api` (REST, `Authorization: Bearer`) e com
