@@ -67,6 +67,7 @@ fun Login() {
             TextButton({ picking = true }, Modifier.align(Alignment.CenterHorizontally)) {
                 Icon(Icons.Rounded.Dns, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Servidor: ${store.prefs.current.host}")
             }
+            LegalLinks(Modifier.fillMaxWidth())
             if (Demo.AVAILABLE) TextButton(store::startDemo, Modifier.align(Alignment.CenterHorizontally)) { Text("Ver demonstração") }
         }
     }

@@ -16,7 +16,7 @@ struct RootView: View {
             case .signedOut:
                 LoginView()
             case .signedIn:
-                MainTabs()
+                if app.me?.termsPending == true { TermsView() } else { MainTabs() }
             case .offline(let reason):
                 OfflineView(reason: reason)
             }

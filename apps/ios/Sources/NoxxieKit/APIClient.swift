@@ -156,6 +156,12 @@ public actor APIClient {
     /// Limites dos planos e preço do Pro (configuração remota).
     public func config() async throws -> AppConfig { try await send("GET", "/config") }
 
+    /// Aceita os termos e devolve a própria conta. Com outra versão em vigor, a API responde 409.
+    public func acceptTerms(version: String) async throws -> User {
+        struct Body: Encodable { let version: String }
+        return try await send("POST", "/me/terms", body: Body(version: version))
+    }
+
     public func deleteAccount() async throws {
         try await sendEmpty("DELETE", "/me")
     }
