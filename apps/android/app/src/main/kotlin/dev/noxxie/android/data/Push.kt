@@ -219,6 +219,10 @@ object Push {
         )
     }
 
+    /** Desde o Android 14 a pessoa (ou a loja) pode negar a tela cheia; a chamada ainda toca, como aviso no topo. */
+    fun canFillScreen(context: Context) =
+        Build.VERSION.SDK_INT < 34 || context.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+
     fun cancelRing(context: Context, id: String?) = NotificationManagerCompat.from(context).cancel(id, RING_ID)
 }
 

@@ -23,7 +23,20 @@ login, chamada WebRTC, câmera) e `ui/` (telas). A versão de desenvolvimento te
 "Ver demonstração" no login, com dados de exemplo e sem rede.
 
 Gerar o APK: `JAVA_HOME=~/.local/jdk/jdk-21.0.13+9 ./gradlew :app:assembleDebug`
-(`assembleRelease` gera um APK sem assinatura; falta criar a chave de publicação).
+
+Publicar no Google Play: o workflow **Android (Google Play)**, disparado à mão no GitHub, gera o
+`.aab` assinado. Ele precisa de quatro segredos:
+
+- `ANDROID_KEYSTORE`: a chave de envio em base64 (`base64 -w0 envio.jks`);
+- `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e, se for diferente, `ANDROID_KEY_PASSWORD`.
+
+A chave se cria uma vez, fora do repositório, e precisa de cópia de segurança:
+`keytool -genkeypair -keystore envio.jks -alias noxxie -keyalg RSA -keysize 4096 -validity 10000`
+
+O `versionCode` é o número da execução do workflow, que só cresce; o `versionName` é digitado ao
+disparar. Na sua máquina, `./gradlew :app:bundleRelease` lê `NOXXIE_KEYSTORE` (caminho),
+`NOXXIE_KEYSTORE_PASSWORD`, `NOXXIE_KEY_ALIAS`, `NOXXIE_KEY_PASSWORD`, `NOXXIE_VERSION_CODE` e
+`NOXXIE_VERSION_NAME`; sem a chave, o arquivo sai sem assinatura.
 
 Testes do `:api`: `JAVA_HOME=~/.local/jdk/jdk-21.0.13+9 ./gradlew :api:test`
 

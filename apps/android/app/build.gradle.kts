@@ -4,6 +4,11 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// A assinatura de publicação vem de variáveis de ambiente (no CI, dos segredos): a chave
+// nunca entra no repositório. Sem elas, o build de release sai sem assinatura.
+fun env(name: String) = providers.environmentVariable(name).orNull?.ifBlank { null }
+val keystore = env("NOXXIE_KEYSTORE")
+
 android {
     namespace = "dev.noxxie.android"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -11,11 +16,21 @@ android {
         applicationId = "dev.noxxie.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // O Google Play exige um número maior a cada envio; no CI é o número da execução.
+        versionCode = env("NOXXIE_VERSION_CODE")?.toInt() ?: 1
+        versionName = env("NOXXIE_VERSION_NAME") ?: "0.1.0"
+    }
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storePassword = env("NOXXIE_KEYSTORE_PASSWORD")
+            keyAlias = env("NOXXIE_KEY_ALIAS")
+            keyPassword = env("NOXXIE_KEY_PASSWORD") ?: storePassword
+        }
     }
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
