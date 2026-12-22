@@ -30,6 +30,7 @@ final class AppModel {
     /// Erro de uma ação, mostrado num alerta.
     var alert: String?
     var discordLoginEnabled = false
+    var appleLoginEnabled = false
     /// Limites dos planos e preço do Pro (`GET /config`). Sem carregar, os padrões.
     var config = AppConfig()
     private(set) var provider: Provider?
@@ -81,7 +82,10 @@ final class AppModel {
     // MARK: - Sessão
 
     func bootstrap() async {
-        discordLoginEnabled = (try? await api.discordAuthEnabled()) ?? false
+        async let discord = try? api.discordAuthEnabled()
+        async let apple = try? api.appleAuthEnabled()
+        discordLoginEnabled = await discord ?? false
+        appleLoginEnabled = await apple ?? false
         guard let session = SessionStore.load() else {
             phase = .signedOut
             return
@@ -102,15 +106,28 @@ final class AppModel {
         }
     }
 
-    enum Provider: String, Codable { case google, discord }
+    enum Provider: String, Codable { case google, discord, apple }
 
+    /// Login pelo navegador, com o Google ou o Discord.
     func signIn(with provider: Provider) async {
+        await signIn(with: provider) { [api] in
+            let flow = BrowserSignIn(api: api)
+            return provider == .google ? try await flow.google() : try await flow.discord()
+        }
+    }
+
+    /// Login com a Apple, depois que a pessoa confirmou na folha do iOS.
+    func signIn(withApple login: AppleLogin) async {
+        await signIn(with: .apple) { [api] in try await api.appleLogin(login) }
+    }
+
+    private func signIn(with provider: Provider, _ flow: () async throws -> AuthSession) async {
+        guard !signingIn else { return }
         signingIn = true
         signInError = nil
         defer { signingIn = false }
         do {
-            let flow = BrowserSignIn(api: api)
-            let session = provider == .google ? try await flow.google() : try await flow.discord()
+            let session = try await flow()
             SessionStore.save(.init(token: session.token, provider: provider))
             await api.setToken(session.token)
             applyOwnProfile(session.user)

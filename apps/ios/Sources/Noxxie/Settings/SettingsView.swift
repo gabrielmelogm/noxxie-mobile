@@ -210,7 +210,13 @@ struct SettingsView: View {
 }
 
 extension AppModel.Provider {
-    var label: String { self == .google ? "Google" : "Discord" }
+    var label: String {
+        switch self {
+        case .google: "Google"
+        case .discord: "Discord"
+        case .apple: "Apple"
+        }
+    }
 }
 
 extension InterfaceLanguage {
