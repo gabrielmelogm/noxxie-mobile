@@ -50,6 +50,7 @@ struct LoginView: View {
                         .foregroundStyle(.red)
                         .multilineTextAlignment(.center)
                 }
+                LegalLinks()
             }
             .padding(24)
         }

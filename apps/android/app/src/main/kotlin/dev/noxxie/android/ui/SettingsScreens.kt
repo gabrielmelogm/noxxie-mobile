@@ -150,7 +150,7 @@ private val Pages = listOf(
     ),
     "Servidores" to listOf(
         Page("Instâncias", "Servidores Noxxie e contas", Icons.Rounded.Dns, Instances, "self-hosted endereço") { LocalStore.current.prefs.instances.size.toString() },
-        Page("Sobre", "Versão do app", Icons.Rounded.Info, About, "versão"),
+        Page("Sobre", "Versão, termos e privacidade", Icons.Rounded.Info, About, "versão termos de serviço política de privacidade"),
     ),
     )
 
@@ -454,6 +454,7 @@ fun FilesScreen() {
 
 @Composable
 fun AboutScreen() {
+    val links = LocalUriHandler.current
     val context = LocalContext.current
     val store = LocalStore.current
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
@@ -461,6 +462,10 @@ fun AboutScreen() {
         Scrolling {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) { Mark(80.dp); Text("Noxxie", style = MaterialTheme.typography.displaySmall); Text("Versão $version", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Group { Item("Servidor", store.prefs.current.host, Icons.Rounded.Dns); Item("Android", "${Build.VERSION.RELEASE} · ${Build.MODEL}", Icons.Rounded.PhoneAndroid) }
+            Group("Termos e privacidade") {
+                Item("Termos de Serviço", icon = Icons.Rounded.Description, chevron = true) { links.openUri(TERMS_URL) }
+                Item("Política de Privacidade", icon = Icons.Rounded.PrivacyTip, chevron = true) { links.openUri(PRIVACY_URL) }
+            }
         }
     }
 }

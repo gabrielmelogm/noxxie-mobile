@@ -90,6 +90,16 @@ struct AccountSettingsView: View {
                         .foregroundStyle(Theme.muted)
                 }
                 SettingsDivider()
+                Link(destination: LegalPages.terms(locale)) {
+                    SettingsRow("Termos de Serviço") { SettingsChevron("arrow.up.right") }
+                }
+                .buttonStyle(.plain)
+                SettingsDivider()
+                Link(destination: LegalPages.privacy(locale)) {
+                    SettingsRow("Política de Privacidade") { SettingsChevron("arrow.up.right") }
+                }
+                .buttonStyle(.plain)
+                SettingsDivider()
                 Button(role: .destructive) { confirmingSignOut = true } label: {
                     SettingsRow("Sair") { SettingsChevron() }
                         .foregroundStyle(Color(hex: 0xFF858C))

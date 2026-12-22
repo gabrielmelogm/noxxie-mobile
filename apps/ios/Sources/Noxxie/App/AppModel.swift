@@ -181,6 +181,24 @@ final class AppModel {
         }
     }
 
+    /// Aceita os termos em vigor. Se eles mudaram (409), recarrega a conta para
+    /// a tela pedir o aceite da versão nova.
+    func acceptTerms() async throws {
+        guard let version = me?.termsVersion else { return }
+        let sessionID = self.sessionID
+        do {
+            let user = try await api.acceptTerms(version: version)
+            guard sessionID == self.sessionID else { throw CancellationError() }
+            applyOwnProfile(user)
+        } catch APIError.unauthorized {
+            if sessionID == self.sessionID { await endSession() }
+            throw APIError.unauthorized
+        } catch let error as APIError {
+            if case .server(status: 409, _) = error { await reloadMe() }
+            throw error
+        }
+    }
+
     /// Mostra ou esconde o selo Pro, ou muda onde ele aparece. Muda na hora e
     /// volta ao que o servidor tem se der errado.
     func setProBadge(show: Bool? = nil, places: [ProBadgePlace]? = nil) {
@@ -421,6 +439,8 @@ final class AppModel {
                 updated.showProBadge = me.showProBadge
                 updated.limits = me.limits
                 updated.admin = me.admin
+                updated.termsPending = me.termsPending
+                updated.termsVersion = me.termsVersion
                 updated.proBadgeIn = me.proBadgeIn
                 self.me = updated
             }

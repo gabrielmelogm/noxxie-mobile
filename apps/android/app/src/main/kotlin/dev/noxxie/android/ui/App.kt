@@ -111,6 +111,7 @@ fun App(store: Store, target: Any?, onOpened: () -> Unit) = CompositionLocalProv
         Box {
             when {
                 !store.signedIn -> Login()
+                store.me?.termsPending == true -> TermsScreen()
                 store.askDiscordConsent -> DiscordConsent()
                 else -> key(store.api) { Main(target, onOpened) }
             }

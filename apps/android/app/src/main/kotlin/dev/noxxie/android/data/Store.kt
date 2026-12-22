@@ -169,6 +169,13 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
         forget()
     }
 
+    /** Se os termos mudaram (409), recarrega a conta para pedir o aceite da versão nova. */
+    suspend fun acceptTerms() {
+        val version = me?.termsVersion ?: return
+        try { me = api.acceptTerms(version) }
+        catch (error: ApiException) { if (error.status == 409) me = api.me(); throw error }
+    }
+
     /** Troca de instância; a conta de cada uma continua guardada. */
     fun switchTo(url: String) {
         cancelLogin()
@@ -352,6 +359,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
                         email = own.email, language = own.language, plan = own.plan, proUntil = own.proUntil,
                         proSince = own.proSince, proSource = own.proSource, showProBadge = own.showProBadge,
                         proBadgeIn = event.user.proBadgeIn ?: own.proBadgeIn,
+                        termsPending = own.termsPending, termsVersion = own.termsVersion,
                     )
                 }
                 members.keys.toList().forEach { id ->

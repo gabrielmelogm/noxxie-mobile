@@ -32,6 +32,9 @@ data class User(
     val language: String? = null,
     /** Conta excluída; as mensagens continuam nos servidores. */
     val removed: Boolean = false,
+    /** Só na própria conta: falta aceitar os termos da versão [termsVersion]. */
+    val termsPending: Boolean = false,
+    val termsVersion: String? = null,
 
     // Plano Pro. Tudo opcional: servidores antigos não mandam.
     /** Selo visível: a pessoa é Pro e escolheu mostrar (omitido nos outros casos). */

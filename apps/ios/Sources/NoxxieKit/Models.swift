@@ -42,6 +42,9 @@ public struct User: Codable, Hashable, Identifiable, Sendable {
     public var limits: PlanLimits?
     /// Só na própria conta.
     public var admin: Bool?
+    /// Só na própria conta: falta aceitar os termos da versão `termsVersion`.
+    public var termsPending: Bool?
+    public var termsVersion: String?
 
     public init(id: String, name: String, avatar: String? = nil, email: String? = nil) {
         self.id = id

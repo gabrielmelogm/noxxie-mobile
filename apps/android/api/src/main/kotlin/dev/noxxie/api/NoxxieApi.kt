@@ -91,6 +91,8 @@ class NoxxieApi(
     /** Limites dos planos e preço do Pro (configuração remota). */
     suspend fun config(): AppConfig = get("config")
     suspend fun exportData(): JsonObject = get("me", "export")
+    /** Aceita os termos e devolve a própria conta. 409 quando a versão em vigor é outra. */
+    suspend fun acceptTerms(version: String): User = send("POST", json { put("version", version) }, "me", "terms")
     /** Recusado enquanto a conta for dona de um servidor com outras pessoas. */
     suspend fun deleteAccount(): Unit = call("DELETE", "me")
 
