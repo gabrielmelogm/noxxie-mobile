@@ -145,14 +145,6 @@ public actor APIClient {
         try await send("PATCH", "/me", body: changes)
     }
 
-    /// Ativa o Pro grátis da versão beta e devolve a própria conta. Com o
-    /// beta encerrado, a API responde 409 (`APIError.server`).
-    public func startProTrial() async throws -> User {
-        try await send("POST", Self.proTrialPath)
-    }
-
-    static let proTrialPath = "/me/pro/trial"
-
     /// Limites dos planos e preço do Pro (configuração remota).
     public func config() async throws -> AppConfig { try await send("GET", "/config") }
 

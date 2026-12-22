@@ -11,7 +11,6 @@ struct SettingsView: View {
     @State private var savingLanguage = false
     @State private var languageError: String?
     @AppStorage(CameraPreferences.effectKey) private var cameraEffect = CameraEffect.none
-    @State private var showingPaywall = false
     @FocusState private var searching: Bool
 
     private enum Page: Hashable {
@@ -45,10 +44,10 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .padding(.bottom, 8)
                 }
-                if matches("Noxxie Pro", "Pro", "Assinatura", "Selo Pro", "Plano") {
+                if app.me?.isPro == true, matches("Noxxie Pro", "Pro", "Selo Pro") {
                     SettingsGroup {
-                        Button(action: openPro) {
-                            SettingsRow("Noxxie Pro", subtitle: app.me?.isPro == true ? "Seu selo e sua assinatura" : "Tela em alta e salas maiores",
+                        Button { open(.pro) } label: {
+                            SettingsRow("Noxxie Pro", subtitle: "Seu selo e onde ele aparece",
                                         icon: "sparkles", highlighted: true) {
                                 ProBadge(size: 10)
                                 SettingsChevron()
@@ -71,7 +70,8 @@ struct SettingsView: View {
                     }
                 }
                 if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   !matches("Noxxie Pro", "Pro", "Assinatura", "Selo Pro", "Plano", "Editar perfil", "Nome", "Pronomes", "Avatar", "Banner", "Conta", "E-mail", "Login",
+                   !(app.me?.isPro == true && matches("Noxxie Pro", "Pro", "Selo Pro")),
+                   !matches("Editar perfil", "Nome", "Pronomes", "Avatar", "Banner", "Conta", "E-mail", "Login",
                             "Excluir conta", "Notificações", "Avisos", "Idiomas", "Idioma", "Voz e vídeo", "Microfone",
                             "Som", "Sensibilidade", "Fundo da câmera", "Desfoque", "Imagem") {
                     SettingsText("Nenhuma configuração encontrada.").foregroundStyle(Theme.muted)
@@ -92,18 +92,6 @@ struct SettingsView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showingPaywall) {
-            ProPaywallView(onShowBadge: {
-                showingPaywall = false
-                open(.pro)
-            })
-        }
-    }
-
-    /// Quem assina vai para a tela do selo; os outros veem o paywall.
-    private func openPro() {
-        searching = false
-        if app.me?.isPro == true { open(.pro) } else { showingPaywall = true }
     }
 
     @ViewBuilder
