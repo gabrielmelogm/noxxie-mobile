@@ -116,6 +116,17 @@ public actor APIClient {
         return try await send("POST", "/auth/google", body: Body(code: code, codeVerifier: codeVerifier, redirectUri: redirectURI, platform: "desktop"), authenticated: false)
     }
 
+    /// Servidores sem o login com a Apple não têm a rota (404).
+    public func appleAuthEnabled() async throws -> Bool {
+        struct Config: Decodable { let enabled: Bool }
+        let config: Config = try await send("GET", "/auth/apple/config", authenticated: false)
+        return config.enabled
+    }
+
+    public func appleLogin(_ login: AppleLogin) async throws -> AuthSession {
+        try await send("POST", "/auth/apple", body: login, authenticated: false)
+    }
+
     public func discordAuthEnabled() async throws -> Bool {
         struct Config: Decodable { let enabled: Bool }
         let config: Config = try await send("GET", "/auth/discord/config", authenticated: false)

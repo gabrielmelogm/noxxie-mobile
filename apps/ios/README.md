@@ -95,6 +95,12 @@ abre um servidor HTTP só na interface de loopback (`LoopbackServer`, Network.fr
 mostra a página do Google ou do Discord num `ASWebAuthenticationSession` e recebe o redirect
 nesse servidor. O token fica no Keychain.
 
+**Continuar com a Apple** aparece quando `GET /auth/apple/config` responde `enabled: true`. O
+app manda à API o token de identidade, o código de autorização, o nonce original e o nome, que a
+Apple só informa no primeiro login. Exige "Sign in with Apple" ativo no App ID `dev.noxxie.ios` e
+o entitlement `com.apple.developer.applesignin`, que, como o do push, precisa de uma conta do
+Apple Developer Program.
+
 Para um login "nativo" (esquema próprio e client ID iOS do Google), a API precisaria de uma
 plataforma `ios`. Com ela, o `LoopbackServer` deixaria de ser necessário.
 

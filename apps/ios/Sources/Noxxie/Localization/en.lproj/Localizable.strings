@@ -115,8 +115,9 @@
 "Amigos" = "Friends";
 "Converse com seus amigos e servidores." = "Chat with your friends and servers.";
 "Entrar com Google" = "Sign in with Google";
+"Entrando…" = "Signing in…";
+"Não foi possível entrar com a Apple. Tente de novo." = "Couldn't sign in with Apple. Try again.";
 "Entrar com Discord" = "Sign in with Discord";
-"Aguardando o navegador…" = "Waiting for the browser…";
 "Algo deu errado" = "Something went wrong";
 "GIFs em alta" = "Trending GIFs";
 "Resultados da busca" = "Search results";
