@@ -1,0 +1,68 @@
+name: Android (Google Play)
+
+# Gera o .aab assinado com a chave de envio, para enviar ao Google Play.
+# Os segredos estão descritos em apps/android/MAPA.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: Versão mostrada às pessoas, como 1.0.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Testes do :api
+        run: ./gradlew :api:test
+
+      - name: Chave de envio
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE" ]; then
+            echo "::error::Falta o segredo ANDROID_KEYSTORE (veja apps/android/MAPA.md)."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/envio.jks"
+
+      - name: AAB assinado
+        env:
+          NOXXIE_KEYSTORE: ${{ runner.temp }}/envio.jks
+          NOXXIE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NOXXIE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NOXXIE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          NOXXIE_VERSION_CODE: ${{ github.run_number }}
+          NOXXIE_VERSION_NAME: ${{ inputs.version_name }}
+        run: ./gradlew :app:bundleRelease --no-configuration-cache
+
+      - name: Apagar a chave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/envio.jks"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: noxxie-${{ inputs.version_name }}-${{ github.run_number }}
+          path: |
+            apps/android/app/build/outputs/bundle/release/app-release.aab
+            apps/android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error

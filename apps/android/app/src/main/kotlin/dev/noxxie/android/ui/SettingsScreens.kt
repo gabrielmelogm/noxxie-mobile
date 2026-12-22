@@ -38,10 +38,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import dev.noxxie.android.data.Call
 import dev.noxxie.android.data.CameraBackground
 import dev.noxxie.android.data.Lens
+import dev.noxxie.android.data.Push
 import dev.noxxie.android.data.ThemeMode
 import dev.noxxie.api.*
 import java.io.File
@@ -252,6 +254,7 @@ fun NotificationsScreen() {
     val store = LocalStore.current
     val context = LocalContext.current
     val allowed = remember(store.foreground) { NotificationManagerCompat.from(context).areNotificationsEnabled() }
+    val fillsScreen = remember(store.foreground) { Push.canFillScreen(context) }
     Screen("Notificações") {
         Scrolling {
             Group("No app") {
@@ -264,6 +267,9 @@ fun NotificationsScreen() {
                 null -> null
             }) {
                 Item("Configurações de notificação", if (allowed) "Permitidas" else "Bloqueadas", Icons.Rounded.Notifications, chevron = true) { context.startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)) }
+                if (!fillsScreen && Build.VERSION.SDK_INT >= 34) Item("Chamadas em tela cheia", "Bloqueadas. Com a tela apagada, a chamada aparece só como notificação.", Icons.Rounded.Call, chevron = true) {
+                    context.startActivity(Intent(AndroidSettings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:${context.packageName}".toUri()))
+                }
             }
         }
     }
