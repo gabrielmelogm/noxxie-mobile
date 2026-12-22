@@ -15,7 +15,7 @@ struct SettingsView: View {
     @FocusState private var searching: Bool
 
     private enum Page: Hashable {
-        case account, profile, notifications, voice, camera, pro
+        case account, profile, notifications, voice, camera, pro, blocked
     }
 
     var body: some View {
@@ -58,6 +58,11 @@ struct SettingsView: View {
                     }
                 }
                 accountGroup
+                if matches("Pessoas bloqueadas", "Bloquear", "Desbloquear") {
+                    SettingsGroup {
+                        link("Pessoas bloqueadas", icon: "nosign", to: .blocked)
+                    }
+                }
                 if matches("Voz e vídeo", "Microfone", "Som", "Sensibilidade")
                     || matches("Fundo da câmera", "Desfoque", "Imagem") {
                     SettingsGroup("Chamadas") {
@@ -73,7 +78,8 @@ struct SettingsView: View {
                 if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    !matches("Noxxie Pro", "Pro", "Assinatura", "Selo Pro", "Plano", "Editar perfil", "Nome", "Pronomes", "Avatar", "Banner", "Conta", "E-mail", "Login",
                             "Excluir conta", "Notificações", "Avisos", "Idiomas", "Idioma", "Voz e vídeo", "Microfone",
-                            "Som", "Sensibilidade", "Fundo da câmera", "Desfoque", "Imagem") {
+                            "Som", "Sensibilidade", "Fundo da câmera", "Desfoque", "Imagem",
+                            "Pessoas bloqueadas", "Bloquear", "Desbloquear") {
                     SettingsText("Nenhuma configuração encontrada.").foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 32)
@@ -86,6 +92,7 @@ struct SettingsView: View {
                 case .profile:
                     if let user = app.me { EditProfileView(user: user) }
                 case .notifications: NotificationSettingsView()
+                case .blocked: BlockedPeopleView()
                 case .voice: VoiceSettingsView()
                 case .camera: CameraSettingsView()
                 case .pro: ProBadgeSettingsView()

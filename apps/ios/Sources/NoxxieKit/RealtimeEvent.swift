@@ -20,6 +20,8 @@ public enum RealtimeEvent: Sendable {
     case readUpdated(channelId: String, lastReadId: String)
     case dmCreated(Conversation)
     case friendsChanged
+    /// A própria pessoa bloqueou ou desbloqueou alguém, neste ou em outro aparelho.
+    case blocksChanged
     case userUpdated(User)
     /// Um admin mudou a configuração remota (limites ou preço): recarregar `/me` e `/config`.
     case configUpdated
@@ -86,6 +88,7 @@ public enum RealtimeEvent: Sendable {
             return .readUpdated(channelId: p.channelId, lastReadId: p.lastReadId)
         case "dm.created": return .dmCreated(try payload(DMCreated.self).conversation)
         case "friends.changed": return .friendsChanged
+        case "blocks.changed": return .blocksChanged
         case "user.updated": return .userUpdated(try payload(UserPayload.self).user)
         case "config.updated": return .configUpdated
         case "plan.updated": return .planUpdated

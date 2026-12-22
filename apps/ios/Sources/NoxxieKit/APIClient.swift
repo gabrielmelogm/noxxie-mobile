@@ -250,6 +250,13 @@ public actor APIClient {
         return response.status
     }
 
+    public func blocked() async throws -> [BlockedPerson] { try await send("GET", "/blocks") }
+
+    /// Bloquear também desfaz a amizade e os pedidos; a outra pessoa não é avisada.
+    public func setBlocked(userId: String, _ blocked: Bool) async throws {
+        try await sendEmpty(blocked ? "PUT" : "DELETE", "/blocks/\(userId)")
+    }
+
     /// Pessoas com algum servidor em comum cujo nome bate com a busca.
     public func searchPeople(_ query: String) async throws -> [User] {
         struct Results: Decodable { let people: [User] }

@@ -87,6 +87,7 @@ import kotlinx.serialization.Serializable
 @Serializable object DiscordRoute
 @Serializable object ImportDiscord
 @Serializable object Files
+@Serializable object BlockedPeople
 @Serializable object About
 @Serializable object ProRoute
 @Serializable object ProBadgeRoute
@@ -267,6 +268,7 @@ private fun Screens() = NavHost(
     composable<DiscordRoute> { DiscordScreen() }
     composable<ImportDiscord> { ImportDiscordScreen() }
     composable<Files> { FilesScreen() }
+    composable<BlockedPeople> { BlockedPeopleScreen() }
     composable<About> { AboutScreen() }
     composable<ProRoute> { ProScreen() }
     composable<ProBadgeRoute> { ProBadgeScreen() }

@@ -20,6 +20,8 @@ struct ChatView: View {
     @State private var pendingAction: (MessageAction, String)?
     @State private var person: User?
     @State private var report: ReportTarget?
+    /// Mensagens de quem foi bloqueado que a pessoa pediu para ver.
+    @State private var revealed: Set<String> = []
     /// A folha da pessoa fecha antes de abrir a da denúncia.
     @State private var pendingReport: ReportTarget?
     /// Última mensagem lida quando a conversa abriu, para a linha "Novas mensagens".
@@ -48,20 +50,25 @@ struct ChatView: View {
                                message.author.id != app.me?.id {
                                 NewMessagesSeparator()
                             }
-                            MessageRow(
-                                message: message,
-                                grouped: index > 0 && continues(chat.messages[index - 1], message),
-                                chat: chat,
-                                onActions: {
-                                    dismissInput()
-                                    actionMessage = message
-                                },
-                                onPerson: {
-                                    dismissInput()
-                                    person = message.author
-                                }
-                            )
-                            .id(message.id)
+                            if app.isBlocked(message.author.id), message.kind == nil, !revealed.contains(message.id) {
+                                HiddenMessageRow { revealed.insert(message.id) }
+                                    .id(message.id)
+                            } else {
+                                MessageRow(
+                                    message: message,
+                                    grouped: index > 0 && !app.isBlocked(message.author.id) && continues(chat.messages[index - 1], message),
+                                    chat: chat,
+                                    onActions: {
+                                        dismissInput()
+                                        actionMessage = message
+                                    },
+                                    onPerson: {
+                                        dismissInput()
+                                        person = message.author
+                                    }
+                                )
+                                .id(message.id)
+                            }
                         }
                         ForEach(chat.pending) { item in
                             PendingRow(item: item, chat: chat)
@@ -79,8 +86,12 @@ struct ChatView: View {
 
                 VStack(spacing: 0) {
                     TypingIndicator(typists: chat.typists)
-                    Composer(chat: chat, draft: $draft, focused: $composerFocused, showingMedia: mediaVisible) {
-                        toggleMedia()
+                    if let user = dmUser, app.isBlocked(user.id) {
+                        BlockedNotice(user: user)
+                    } else {
+                        Composer(chat: chat, draft: $draft, focused: $composerFocused, showingMedia: mediaVisible) {
+                            toggleMedia()
+                        }
                     }
                 }
                 .background(Theme.chat)
@@ -111,7 +122,7 @@ struct ChatView: View {
                 } center: {
                     navTitle
                 } trailing: {
-                    if let user = dmUser, voice.inCall, !voice.participants.contains(where: { $0.user.id == user.id }) {
+                    if let user = dmUser, voice.inCall, !app.isBlocked(user.id), !voice.participants.contains(where: { $0.user.id == user.id }) {
                         GlassIconButton(symbol: "phone.arrow.up.right",
                                         label: String(format: settingsString("Chamar %@ para a sala", locale: locale), user.name)) {
                             voice.ring(user)
@@ -169,7 +180,7 @@ struct ChatView: View {
 
     private static let bottom = "bottom"
 
-    private var mediaVisible: Bool { showingMedia && chat.channel.readOnly != true }
+    private var mediaVisible: Bool { showingMedia && chat.channel.readOnly != true && dmUser.map { app.isBlocked($0.id) } != true }
 
     private func dismissInput() {
         composerFocused = false
@@ -462,6 +473,7 @@ struct MessageRow: View {
 }
 
 private struct ReplyLine: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.locale) private var locale
     let reply: ReplyPreview
 
@@ -470,6 +482,8 @@ private struct ReplyLine: View {
             Image(systemName: "arrow.turn.up.right").font(.caption2)
             if reply.deleted == true {
                 SettingsText("Mensagem apagada").italic()
+            } else if let author = reply.author, app.isBlocked(author.id) {
+                SettingsText("Mensagem de alguém que você bloqueou.").italic()
             } else {
                 Text(reply.author?.name ?? "").bold()
                 Text(Mentions.render(reply.content ?? (reply.attachments == true ? settingsString("Anexo", locale: locale) : ""),

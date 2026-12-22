@@ -38,6 +38,10 @@ fun ReportSheet(user: User, message: ChatMessage? = null, onDismiss: () -> Unit)
             val side = Modifier.padding(horizontal = 16.dp)
             if (sent) {
                 Text("Denúncia enviada. Obrigado por avisar.", side, style = MaterialTheme.typography.titleLarge)
+                if (!store.isBlocked(user.id)) {
+                    Text("Se quiser, bloqueie a pessoa para não receber mais nada dela.", side, MaterialTheme.colorScheme.onSurfaceVariant)
+                    BlockItem(user)
+                }
                 BrandButton("Concluir", side.fillMaxWidth(), onClick = onDismiss)
                 return@Column
             }

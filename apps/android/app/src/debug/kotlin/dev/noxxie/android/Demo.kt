@@ -57,6 +57,7 @@ object Demo {
         ServerMember(felipe, false, emptyList(), PresenceStatus.OFFLINE, ago(100_000)),
     )
     private var nextId = 1000L
+    private var blocked = emptyList<BlockedPerson>()
     private fun msg(channel: String, author: User, minutes: Long, text: String, build: ChatMessage.() -> ChatMessage = { this }) =
         ChatMessage("${nextId++}", channel, "k$nextId", author, text, ago(minutes)).build()
 
@@ -158,6 +159,9 @@ object Demo {
             "PATCH channels/*/messages/*" -> json(message { it.copy(content = field("content")!!, editedAt = ago(0)) })
             "DELETE channels/*/messages/*" -> { messages.removeAll { it.id == path[3] }; "" }
             "POST channels/*/messages/*/report", "POST users/*/report" -> ""
+            "GET blocks" -> json(blocked)
+            "PUT blocks/*" -> { blocked = blocked + BlockedPerson(everybody.first { it.id == id }, ago(0)); "" }
+            "DELETE blocks/*" -> { blocked = blocked.filter { it.user.id != id }; "" }
             "PUT channels/*/messages/*/pin" -> json(message { it.copy(pinnedAt = ago(0)) })
             "DELETE channels/*/messages/*/pin" -> json(message { it.copy(pinnedAt = null) })
             "PUT channels/*/messages/*/reactions/*", "DELETE channels/*/messages/*/reactions/*" -> {

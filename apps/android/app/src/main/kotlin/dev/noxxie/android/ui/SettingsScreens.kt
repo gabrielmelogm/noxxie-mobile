@@ -138,6 +138,7 @@ private val Pages = listOf(
         Page("Idioma", "O idioma da sua conta", Icons.Rounded.Language, Language, "português english español") {
             when (LocalStore.current.me?.language) { "pt-BR" -> "Português"; "en" -> "English"; "es" -> "Español"; else -> "Igual ao sistema" }
         },
+        Page("Pessoas bloqueadas", "Quem não pode falar com você", Icons.Rounded.Block, BlockedPeople, "bloquear desbloquear privacidade"),
         Page("Discord", "Atividade, foto e importação", Icons.Rounded.Link, DiscordRoute, "conexões jogo música"),
     ),
     "Chamadas" to listOf(
