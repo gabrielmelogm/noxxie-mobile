@@ -241,23 +241,6 @@ final class AppModel {
         }
     }
 
-    /// Ativa o Pro grátis da versão beta. Com o beta encerrado (409), recarrega
-    /// a configuração para a tela sair do "Experimente grátis" e repassa o erro.
-    func startProTrial() async throws {
-        let sessionID = self.sessionID
-        do {
-            let user = try await api.startProTrial()
-            guard sessionID == self.sessionID else { throw CancellationError() }
-            applyOwnProfile(user)
-        } catch APIError.unauthorized {
-            if sessionID == self.sessionID { await endSession() }
-            throw APIError.unauthorized
-        } catch let error as APIError {
-            if case .server(status: 409, _) = error { await loadConfig() }
-            throw error
-        }
-    }
-
     /// Recarrega a própria conta (plano, limites, selo).
     func reloadMe() async {
         let sessionID = self.sessionID

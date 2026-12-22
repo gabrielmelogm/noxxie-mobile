@@ -136,26 +136,22 @@ import Testing
         #expect(!expired.hasBetaPro)
     }
 
-    @Test func startsTheBetaTrial() async throws {
-        let api = APIClient(baseURL: URL(string: "https://trial.test/api")!, token: "t0k",
+    @Test func sendsTheSessionAndReadsTheAPIError() async throws {
+        let api = APIClient(baseURL: URL(string: "https://stub.test/api")!, token: "t0k",
                             configuration: StubURLProtocol.configuration())
-        StubURLProtocol.respond(status: 200, body: #"{"id":"a1","name":"Ana","plan":"pro","proSource":"beta"}"#)
-        let user = try await api.startProTrial()
-        #expect(user.hasBetaPro)
+        StubURLProtocol.respond(status: 200, body: #"{"id":"a1","name":"Ana","plan":"pro"}"#)
+        #expect(try await api.me().isPro)
         let request = try #require(StubURLProtocol.lastRequest)
-        #expect(request.httpMethod == "POST")
-        #expect(request.url?.absoluteString == "https://trial.test/api/me/pro/trial")
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.absoluteString == "https://stub.test/api/me")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer t0k")
-        #expect(request.httpBody == nil && request.httpBodyStream == nil)
 
-        StubURLProtocol.respond(status: 409, body: #"{"error":"O Pro grátis da versão beta terminou."}"#)
-        await #expect(throws: APIError.server(status: 409, message: "O Pro grátis da versão beta terminou.")) {
-            try await api.startProTrial()
-        }
+        StubURLProtocol.respond(status: 409, body: #"{"error":"Tente de novo."}"#)
+        await #expect(throws: APIError.server(status: 409, message: "Tente de novo.")) { try await api.me() }
     }
 }
 
-/// Responde às requisições de `trial.test` sem rede.
+/// Responde às requisições de `stub.test` sem rede.
 final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var response: (status: Int, body: Data) = (200, Data())
@@ -173,7 +169,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
     static var lastRequest: URLRequest? { lock.withLock { captured } }
 
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "trial.test" }
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "stub.test" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
