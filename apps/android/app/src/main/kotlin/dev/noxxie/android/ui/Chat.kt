@@ -124,6 +124,8 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
     var reporting by remember { mutableStateOf<ChatMessage?>(null) }
     var highlighted by remember { mutableStateOf<String?>(null) }
+    // Mensagens de quem foi bloqueado que a pessoa pediu para ver.
+    val revealed = remember(channelId) { mutableStateListOf<String>() }
     // Onde começavam as novas quando a conversa abriu.
     val firstUnread = rememberSaveable(channelId) { store.unread[channelId]?.takeIf { it.unread > 0 }?.lastReadId.orEmpty() }.toLongOrNull()
 
@@ -172,7 +174,7 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
             }) {
                 if (channel?.type == ChannelType.VOICE) BarButton(Icons.Rounded.Headphones, "Entrar na sala", noxxie.successText) { if (store.call.room?.id == channelId) nav.navigate(CallRoute) else join(channel) }
                 if (person != null) {
-                    store.call.room?.let { room -> if (store.call.participants.none { it.user.id == person.id }) BarButton(Icons.Rounded.Call, "Chamar ${person.name} para ${room.name}") { store.call.ring(person.id) } }
+                    store.call.room?.let { room -> if (!store.isBlocked(person.id) && store.call.participants.none { it.user.id == person.id }) BarButton(Icons.Rounded.Call, "Chamar ${person.name} para ${room.name}") { store.call.ring(person.id) } }
                     BarButton(Icons.Rounded.PushPin, "Mensagens fixadas") { nav.navigate(Pins(channelId)) }
                 }
                 if (serverId != null) BarButton(Icons.Outlined.Group, "Pessoas e detalhes da conversa") { nav.navigate(ChatDetails(channelId)) }
@@ -196,8 +198,9 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
                             if (startsUnread) NewMessagesDivider()
                             if (item.message.kind == "member_left") {
                                 Text("${item.message.author.name} saiu do servidor", Modifier.fillMaxWidth().padding(20.dp, 8.dp), noxxie.subtle, style = MaterialTheme.typography.bodySmall)
-                            } else MessageRow(
-                                item, serverId, grouped = !newDay && !startsUnread && follows(older, item.message), highlighted = highlighted == item.message.id,
+                            } else if (store.isBlocked(item.message.author.id) && item.message.id !in revealed) HiddenMessage { revealed += item.message.id }
+                            else MessageRow(
+                                item, serverId, grouped = !newDay && !startsUnread && !store.isBlocked(item.message.author.id) && follows(older, item.message), highlighted = highlighted == item.message.id,
                                 onHold = { if (item.delivery == Delivery.SENT) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); acting = item.message } },
                                 onReply = { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate); reply = item.message; editing = null },
                                 onJump = { id -> scope.launch { jump(id) } },
@@ -229,6 +232,7 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
             }
             Text(store.typing[channelId]?.let { buildAnnotatedString { withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)) { append(it.name) }; append(" está digitando…") } } ?: AnnotatedString(""), Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(28.dp, 2.dp), noxxie.subtle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (channel?.readOnly == true) Text("Importando o histórico do Discord. Dá para escrever quando terminar.", Modifier.fillMaxWidth().background(noxxie.warningSoft).padding(16.dp), noxxie.warningText)
+            else if (person != null && store.isBlocked(person.id)) BlockedNotice(person)
             else if (channel != null) Composer(channel, person, reply, editing, { reply = null }, { editing = null })
         }
     }
@@ -310,7 +314,7 @@ private fun MessageRow(item: ChatItem, serverId: String?, grouped: Boolean, high
                     Row(Modifier.clickable(!quoted.deleted) { onJump(quoted.id) }.height(IntrinsicSize.Min), Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.width(3.dp).fillMaxHeight().background(noxxie.brandText, CircleShape))
                         Text(
-                            if (quoted.deleted) "Mensagem original excluída" else "${quoted.author?.name.orEmpty()}: " + mentionText(quoted.content, quoted.mentions).ifEmpty { "Anexo" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            if (quoted.deleted) "Mensagem original excluída" else if (quoted.author?.let { store.isBlocked(it.id) } == true) "Mensagem de alguém que você bloqueou." else "${quoted.author?.name.orEmpty()}: " + mentionText(quoted.content, quoted.mentions).ifEmpty { "Anexo" }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

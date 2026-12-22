@@ -314,7 +314,7 @@ fun ProfileScreen(userId: String, serverId: String?) {
                     Text(listOfNotNull(data.user.pronouns.ifEmpty { null }, status?.label).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (mine) BrandButton("Editar perfil", Modifier.fillMaxWidth(), icon = Icons.Rounded.Edit) { nav.navigate(EditProfile) }
-                else if (!data.user.removed) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                else if (!data.user.removed && !store.isBlocked(userId)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     BrandButton("Mensagem", Modifier.weight(1f), icon = Icons.AutoMirrored.Rounded.Chat, busy = task.busy) { task { nav.navigate(Chat(store.openDm(userId))) } }
                     fun change(block: suspend () -> Unit) = task { block(); store.refreshFriends(); version++ }
                     val (label, action) = when (data.friendship) {
@@ -325,7 +325,7 @@ fun ProfileScreen(userId: String, serverId: String?) {
                     }
                     OutlinedButton({ action?.invoke() }, Modifier.heightIn(min = 52.dp), action != null && !task.busy) { if (action == null) Icon(Icons.Rounded.Check, null, Modifier.padding(end = 6.dp).size(18.dp)); Text(label) }
                 }
-                store.call.room?.let { room -> if (!mine) OutlinedButton({ store.call.ring(userId) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.Call, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Chamar para ${room.name}") } }
+                store.call.room?.let { room -> if (!mine && !store.isBlocked(userId)) OutlinedButton({ store.call.ring(userId) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Icon(Icons.Rounded.Call, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Chamar para ${room.name}") } }
                 store.activities[userId]?.let { activity ->
                     Group("Agora") { Item(activityText(activity), activity.state, when (activity.kind) { "listening" -> Icons.Rounded.MusicNote; "watching", "streaming" -> Icons.Rounded.Tv; else -> Icons.Rounded.SportsEsports }) }
                 }
@@ -336,7 +336,10 @@ fun ProfileScreen(userId: String, serverId: String?) {
                     data.mutualServers.forEach { Item(it.name, it.roles.filter { r -> !r.everyone }.joinToString { r -> r.name }.ifEmpty { null }, leading = { ServerIcon(it.name, it.icon, 40.dp) }) { nav.navigate(ServerHome(it.id)) } }
                 }
                 if (server != null && member != null && !mine && !member.owner && store.can(server.id, Permission.BAN_MEMBERS)) Group { Item("Banir de ${server.name}", icon = Icons.Rounded.Gavel, danger = true) { banning = true } }
-                if (data.user.reportable(store.me)) Group { Item("Denunciar pessoa", icon = Icons.Rounded.Flag, danger = true) { reporting = true } }
+                if (data.user.reportable(store.me)) Group {
+                    BlockItem(data.user) { version++ }
+                    Item("Denunciar pessoa", icon = Icons.Rounded.Flag, danger = true) { reporting = true }
+                }
             }
         }
         FilledIconButton({ nav.popBackStack() }, Modifier.statusBarsPadding().padding(8.dp).size(44.dp), colors = IconButtonDefaults.filledIconButtonColors(Color(0x99000000), Color.White)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") }

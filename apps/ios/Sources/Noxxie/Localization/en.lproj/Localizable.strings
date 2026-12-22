@@ -3,6 +3,17 @@
 "Perfil" = "Profile";
 "Conta" = "Account";
 "Notificações" = "Notifications";
+"Bloquear" = "Block";
+"Desbloquear" = "Unblock";
+"Desbloquear %@" = "Unblock %@";
+"Bloquear %@?" = "Block %@?";
+"Vocês deixam de ser amigos e não podem trocar mensagens diretas, pedir amizade nem se chamar. As mensagens dessa pessoa ficam ocultas nos canais. Ela não é avisada." = "You will no longer be friends, and neither of you can send direct messages, friend requests or calls to the other. Their messages are hidden in channels. They won't be told.";
+"Você bloqueou %@. Desbloqueie para conversar." = "You blocked %@. Unblock them to chat.";
+"Pessoas bloqueadas" = "Blocked people";
+"Você não bloqueou ninguém." = "You haven't blocked anyone.";
+"Desde %@" = "Since %@";
+"Mensagem de alguém que você bloqueou." = "Message from someone you blocked.";
+"Se quiser, bloqueie a pessoa para não receber mais nada dela." = "You can also block this person so you don't get anything else from them.";
 "Idioma" = "Language";
 "Idiomas" = "Languages";
 "Chamadas" = "Calls";

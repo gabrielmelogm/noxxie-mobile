@@ -72,6 +72,8 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     var servers by mutableStateOf<List<Server>?>(null); private set
     var dms by mutableStateOf<List<DirectConversation>?>(null); private set
     var friends by mutableStateOf<Friends?>(null); private set
+    /** Quem a pessoa bloqueou. */
+    var blocked by mutableStateOf<List<BlockedPerson>>(emptyList()); private set
     var ring by mutableStateOf<Ring?>(null); private set
     val channels = mutableStateMapOf<String, List<Channel>>()
     val members = mutableStateMapOf<String, List<ServerMember>>()
@@ -115,7 +117,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     private fun reset() {
         call.end()
-        me = null; servers = null; dms = null; friends = null; ring = null; online = false
+        me = null; servers = null; dms = null; friends = null; blocked = emptyList(); ring = null; online = false
         listOf(channels, members, roles, voice, chats, unread, typing, activities).forEach { it.clear() }
         watched = null; openChannel = null; pushedRing = null; pushed = false
         Push.clear(context)
@@ -250,6 +252,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             async { servers = api.servers() },
             async { loadDms() },
             async { friends = api.friends() },
+            async { refreshBlocks() },
             async { api.reads().let { all -> unread.clear(); all.forEach { unread[it.channelId] = it } } },
             async { activities.clear(); activities.putAll(api.activities()) },
         ).awaitAll()
@@ -258,6 +261,21 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     suspend fun refreshServers() { servers = api.servers() }
     suspend fun refreshFriends() { friends = api.friends() }
+    /** Falha em silêncio: servidor antigo não tem `/blocks`. */
+    suspend fun refreshBlocks() {
+        try { blocked = api.blocks() }
+        catch (error: CancellationException) { throw error }
+        catch (error: Exception) { Log.w("noxxie", "Bloqueios não carregados", error) }
+    }
+    fun isBlocked(userId: String) = blocked.any { it.user.id == userId }
+    suspend fun setBlocked(user: User, value: Boolean) {
+        api.setBlocked(user.id, value)
+        blocked = blocked.filter { it.user.id != user.id }
+        if (value) {
+            blocked = listOf(BlockedPerson(user, java.time.Instant.now().toString())) + blocked
+            refreshFriends()
+        }
+    }
     private suspend fun loadDms() { dms = api.dms().sortedByDescending { it.lastMessageId?.toLongOrNull() ?: 0 } }
     suspend fun refreshDms() = loadDms()
 
@@ -323,7 +341,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             is RealtimeEvent.MessageDeleted -> dropMessage(event.channelId, event.messageId)
             is RealtimeEvent.MessageReactions ->
                 edit(event.channelId, event.messageId) { it.copy(reactions = event.reactions) }
-            is RealtimeEvent.Typing -> if (event.user.id != me?.id) {
+            is RealtimeEvent.Typing -> if (event.user.id != me?.id && !isBlocked(event.user.id)) {
                 typing[event.channelId] = event.user
                 typingJobs.remove(event.channelId)?.cancel()
                 typingJobs[event.channelId] = scope.launch { delay(5_000); typing.remove(event.channelId) }
@@ -333,6 +351,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             }
             is RealtimeEvent.DmCreated -> act { loadDms() }
             is RealtimeEvent.FriendsChanged -> act { refreshFriends() }
+            is RealtimeEvent.BlocksChanged -> act { refreshBlocks() }
             is RealtimeEvent.ConfigUpdated -> act { loadConfig(); me = api.me() }
             is RealtimeEvent.PlanUpdated -> act { me = api.me() }
             is RealtimeEvent.PresenceUpdated -> {
@@ -379,7 +398,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             is RealtimeEvent.ServerBanned -> removeServer(event.serverId, "Você foi banido de ${event.serverName}.")
             is RealtimeEvent.ServerLeft -> removeServer(event.serverId, null)
             is RealtimeEvent.VoiceMemberJoined ->
-                if (prefs.voiceJoinNotice && event.user.id != me?.id) notify("${event.user.name} entrou em ${event.channelName}")
+                if (prefs.voiceJoinNotice && event.user.id != me?.id && !isBlocked(event.user.id)) notify("${event.user.name} entrou em ${event.channelName}")
             is RealtimeEvent.VoiceRing ->
                 ring = Ring(event.caller, event.serverId, event.serverName, event.channelId, event.channelName)
             is RealtimeEvent.VoiceRingEnded -> {
@@ -407,7 +426,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
         val read = unread[message.channelId] ?: ReadState(message.channelId, event.serverId, "0", 0)
         unread[message.channelId] = read.copy(unread = minOf(read.unread + 1, 100))
         val muted = channels[event.serverId]?.firstOrNull { it.id == message.channelId }?.mute != null
-        if (prefs.messageSounds && !muted && status != PresenceStatus.DND) playSound()
+        if (prefs.messageSounds && !muted && !isBlocked(message.author.id) && status != PresenceStatus.DND) playSound()
     }
 
     private fun playSound() {

@@ -3,6 +3,17 @@
 "Perfil" = "Perfil";
 "Conta" = "Cuenta";
 "Notificações" = "Notificaciones";
+"Bloquear" = "Bloquear";
+"Desbloquear" = "Desbloquear";
+"Desbloquear %@" = "Desbloquear a %@";
+"Bloquear %@?" = "¿Bloquear a %@?";
+"Vocês deixam de ser amigos e não podem trocar mensagens diretas, pedir amizade nem se chamar. As mensagens dessa pessoa ficam ocultas nos canais. Ela não é avisada." = "Dejarán de ser amigos y no podrán enviarse mensajes directos, solicitudes de amistad ni llamadas. Sus mensajes quedan ocultos en los canales. No se le avisa.";
+"Você bloqueou %@. Desbloqueie para conversar." = "Bloqueaste a %@. Desbloquea para conversar.";
+"Pessoas bloqueadas" = "Personas bloqueadas";
+"Você não bloqueou ninguém." = "No has bloqueado a nadie.";
+"Desde %@" = "Desde el %@";
+"Mensagem de alguém que você bloqueou." = "Mensaje de alguien que bloqueaste.";
+"Se quiser, bloqueie a pessoa para não receber mais nada dela." = "Si quieres, bloquea a la persona para no recibir nada más de ella.";
 "Idioma" = "Idioma";
 "Idiomas" = "Idiomas";
 "Chamadas" = "Llamadas";

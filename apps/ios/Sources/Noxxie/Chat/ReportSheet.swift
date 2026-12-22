@@ -76,6 +76,10 @@ struct ReportSheet: View {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 52)).foregroundStyle(Theme.brand)
                 .accessibilityHidden(true)
             SettingsText("Denúncia enviada. Obrigado por avisar.").font(.headline).multilineTextAlignment(.center)
+            if !app.isBlocked(target.user.id) {
+                GroupFooter(text: "Se quiser, bloqueie a pessoa para não receber mais nada dela.")
+                SettingsGroup { BlockAction(user: target.user) }
+            }
             FilledButton(title: "Concluir") { dismiss() }.padding(.top, 12)
         }
         .frame(maxWidth: .infinity)
@@ -129,6 +133,8 @@ struct PersonSheet: View {
             .padding(.vertical, 16)
             if canAct {
                 SettingsGroup {
+                    BlockAction(user: user)
+                    SettingsDivider(inset: 50)
                     PersonAction("Denunciar pessoa", icon: "flag", action: onReport)
                 }
             }

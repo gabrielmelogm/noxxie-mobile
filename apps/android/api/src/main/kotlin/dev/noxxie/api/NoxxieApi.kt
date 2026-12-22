@@ -228,6 +228,10 @@ class NoxxieApi(
         request("POST", listOf("friends", "requests", userId, "accept"), EMPTY)
     /** Recusa ou cancela um pedido, ou desfaz a amizade. */
     suspend fun removeFriend(userId: String): Unit = call("DELETE", "friends", userId)
+    suspend fun blocks(): List<BlockedPerson> = get("blocks")
+    /** Bloquear também desfaz a amizade e os pedidos; a outra pessoa não é avisada. */
+    suspend fun setBlocked(userId: String, blocked: Boolean): Unit =
+        request(putOrDelete(blocked), listOf("blocks", userId), bodyIf(blocked))
     suspend fun profile(userId: String): UserProfile = get("users", userId, "profile")
     /** Atividade atual por id de usuário. */
     // ---- Notificações push ----

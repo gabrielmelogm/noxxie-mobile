@@ -20,6 +20,8 @@ final class AppModel {
     var channels: [String: [Channel]] = [:]
     var conversations: [Conversation] = []
     var friends = FriendList()
+    /// Quem a pessoa bloqueou.
+    private(set) var blocked: [BlockedPerson] = []
     /// Mensagens não lidas por canal (a API limita em 100).
     var unread: [String: ReadState] = [:]
     var connected = false
@@ -146,6 +148,7 @@ final class AppModel {
         channels = [:]
         conversations = []
         friends = FriendList()
+        blocked = []
         unread = [:]
         config = AppConfig()
         chats = [:]
@@ -269,6 +272,7 @@ final class AppModel {
         if let value = await conversations { self.conversations = value }
         if let value = await friends { self.friends = value }
         if let value = await reads { unread = Dictionary(value.map { ($0.channelId, $0) }, uniquingKeysWith: { a, _ in a }) }
+        await reloadBlocked()
         await loadConfig()
     }
 
@@ -291,6 +295,27 @@ final class AppModel {
 
     func reloadFriends() async {
         if let value = await attempt({ try await self.api.friends() }) { friends = value }
+    }
+
+    /// Falha em silêncio: servidor antigo não tem `/blocks`.
+    func reloadBlocked() async {
+        let sessionID = self.sessionID
+        guard let value = try? await api.blocked(), sessionID == self.sessionID else { return }
+        blocked = value
+    }
+
+    func isBlocked(_ userId: String) -> Bool { blocked.contains { $0.id == userId } }
+
+    /// Bloqueia ou desbloqueia. A lista de amigos muda junto (`friends.changed`).
+    func setBlocked(_ user: User, _ value: Bool) async {
+        guard await attempt({ try await self.api.setBlocked(userId: user.id, value) }) != nil else { return }
+        blocked.removeAll { $0.id == user.id }
+        if value {
+            blocked.insert(BlockedPerson(user: user, createdAt: .now), at: 0)
+            friends.friends.removeAll { $0.user.id == user.id }
+            friends.incoming.removeAll { $0.user.id == user.id }
+            friends.outgoing.removeAll { $0.user.id == user.id }
+        }
     }
 
     func reloadConversations() async {
@@ -381,7 +406,7 @@ final class AppModel {
                     ?? ReadState(channelId: message.channelId, serverId: serverId, lastReadId: "0", unread: 0)
                 state.unread = min(100, state.unread + 1)
                 unread[message.channelId] = state
-                if presence != .dnd, !voice.inCall,
+                if presence != .dnd, !voice.inCall, !isBlocked(message.author.id),
                    serverId == nil || message.mentions?.contains(where: { $0.id == me?.id }) == true {
                     PushNotifications.shared.playMessageSound()
                 }
@@ -393,7 +418,7 @@ final class AppModel {
         case let .messageReactions(channelId, messageId, reactions):
             chats[channelId]?.setReactions(reactions, on: messageId)
         case let .typing(channelId, user):
-            chats[channelId]?.typing(user)
+            if !isBlocked(user.id) { chats[channelId]?.typing(user) }
 
         case let .presenceUpdated(userId, status):
             if let index = friends.friends.firstIndex(where: { $0.user.id == userId }) {
@@ -408,6 +433,8 @@ final class AppModel {
             }
         case .friendsChanged:
             Task { await reloadFriends() }
+        case .blocksChanged:
+            Task { await reloadBlocked() }
         case .userUpdated(let user):
             if user.id == me?.id, let me {
                 // `user.updated` é o perfil público: o e-mail, o idioma e o
