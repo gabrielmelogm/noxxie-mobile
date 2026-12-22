@@ -212,6 +212,14 @@ public actor APIClient {
         try await sendEmpty("DELETE", "/channels/\(channelId)/messages/\(messageId)")
     }
 
+    public func reportMessage(channelId: String, messageId: String, reason: ReportReason, details: String) async throws {
+        try await sendEmpty("POST", "/channels/\(channelId)/messages/\(messageId)/report", body: ReportBody(reason: reason, details: details))
+    }
+
+    public func reportUser(userId: String, reason: ReportReason, details: String) async throws {
+        try await sendEmpty("POST", "/users/\(userId)/report", body: ReportBody(reason: reason, details: details))
+    }
+
     public func toggleReaction(channelId: String, messageId: String, emoji: String, add: Bool) async throws -> [Reaction] {
         let encoded = emoji.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? emoji
         return try await send(add ? "PUT" : "DELETE", "/channels/\(channelId)/messages/\(messageId)/reactions/\(encoded)")

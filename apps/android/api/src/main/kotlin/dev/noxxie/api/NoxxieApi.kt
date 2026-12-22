@@ -178,6 +178,15 @@ class NoxxieApi(
         send("PATCH", json { put("content", content) }, "channels", channelId, "messages", messageId)
     suspend fun deleteMessage(channelId: String, messageId: String): Unit =
         call("DELETE", "channels", channelId, "messages", messageId)
+    /** 400 na própria mensagem; [details] vai até [ReportReason.MAX_DETAILS] caracteres. */
+    suspend fun reportMessage(channelId: String, messageId: String, reason: ReportReason, details: String = ""): Unit =
+        send("POST", report(reason, details), "channels", channelId, "messages", messageId, "report")
+    suspend fun reportUser(userId: String, reason: ReportReason, details: String = ""): Unit =
+        send("POST", report(reason, details), "users", userId, "report")
+    private fun report(reason: ReportReason, details: String) = json {
+        put("reason", reason.id)
+        if (details.isNotBlank()) put("details", details.trim())
+    }
     suspend fun react(channelId: String, messageId: String, emoji: String, add: Boolean): List<Reaction> =
         request(putOrDelete(add), listOf("channels", channelId, "messages", messageId, "reactions", emoji), bodyIf(add))
     suspend fun pin(channelId: String, messageId: String, pinned: Boolean): ChatMessage =

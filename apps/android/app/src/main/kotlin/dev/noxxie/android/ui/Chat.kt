@@ -122,6 +122,7 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
     var acting by remember { mutableStateOf<ChatMessage?>(null) }
     var reacting by remember { mutableStateOf<ChatMessage?>(null) }
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
+    var reporting by remember { mutableStateOf<ChatMessage?>(null) }
     var highlighted by remember { mutableStateOf<String?>(null) }
     // Onde começavam as novas quando a conversa abriu.
     val firstUnread = rememberSaveable(channelId) { store.unread[channelId]?.takeIf { it.unread > 0 }?.lastReadId.orEmpty() }.toLongOrNull()
@@ -233,8 +234,9 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
     }
 
     acting?.let { message ->
-        MessageSheet(message, serverId, { acting = null }, { reply = message; editing = null }, { editing = message; reply = null }, { deleting = message }, { reacting = message })
+        MessageSheet(message, serverId, { acting = null }, { reply = message; editing = null }, { editing = message; reply = null }, { deleting = message }, { reporting = message }, { reacting = message })
     }
+    reporting?.let { message -> ReportSheet(message.author, message) { reporting = null } }
     reacting?.let { message -> EmojiSheet({ reacting = null }) { store.react(message, it); reacting = null } }
     deleting?.let { message ->
         Confirm("Excluir mensagem?", if (message.author.id == store.me?.id) "A mensagem some para todo mundo, com as reações. Não dá para desfazer." else "A mensagem de ${message.author.name} some para todo mundo, com as reações. Não dá para desfazer.", "Excluir", onDismiss = { deleting = null }) { store.deleteMessage(message); deleting = null }
@@ -570,7 +572,7 @@ class FileInfo(val name: String, val type: String, val size: Long) {
 }
 
 @Composable
-private fun MessageSheet(message: ChatMessage, serverId: String?, onDismiss: () -> Unit, onReply: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onMoreEmoji: () -> Unit) {
+private fun MessageSheet(message: ChatMessage, serverId: String?, onDismiss: () -> Unit, onReply: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onReport: () -> Unit, onMoreEmoji: () -> Unit) {
     val store = LocalStore.current
     val context = LocalContext.current
     val mine = message.author.id == store.me?.id
@@ -588,6 +590,7 @@ private fun MessageSheet(message: ChatMessage, serverId: String?, onDismiss: () 
             if (mine && message.content.isNotEmpty()) Item("Editar mensagem", icon = Icons.Rounded.Edit) { close(onEdit) }
             if (serverId == null || store.can(serverId, Permission.PIN_MESSAGES)) Item(if (message.pinnedAt == null) "Fixar mensagem" else "Desafixar mensagem", icon = Icons.Rounded.PushPin) { close { store.pin(message) } }
             if (mine || (serverId != null && store.can(serverId, Permission.MANAGE_MESSAGES))) Item("Excluir mensagem", icon = Icons.Rounded.Delete, danger = true) { close(onDelete) }
+            if (message.discordId == null && message.author.reportable(store.me)) Item("Denunciar mensagem", icon = Icons.Rounded.Flag, danger = true) { close(onReport) }
         }
     }
 }

@@ -157,6 +157,7 @@ object Demo {
             "POST channels/*/messages" -> msg(id, levi, 0, field("content").orEmpty()) { copy(clientId = field("clientId")!!) }.also { messages += it }.let { json(it) }
             "PATCH channels/*/messages/*" -> json(message { it.copy(content = field("content")!!, editedAt = ago(0)) })
             "DELETE channels/*/messages/*" -> { messages.removeAll { it.id == path[3] }; "" }
+            "POST channels/*/messages/*/report", "POST users/*/report" -> ""
             "PUT channels/*/messages/*/pin" -> json(message { it.copy(pinnedAt = ago(0)) })
             "DELETE channels/*/messages/*/pin" -> json(message { it.copy(pinnedAt = null) })
             "PUT channels/*/messages/*/reactions/*", "DELETE channels/*/messages/*/reactions/*" -> {

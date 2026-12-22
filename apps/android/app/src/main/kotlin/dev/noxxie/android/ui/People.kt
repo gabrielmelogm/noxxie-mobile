@@ -295,6 +295,7 @@ fun ProfileScreen(userId: String, serverId: String?) {
     var shown by remember { mutableStateOf<UserProfile?>(null) }
     LaunchedEffect(profile) { profile?.let { shown = it } }
     var banning by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     var reason by rememberSaveable { mutableStateOf("") }
     val data = shown
     val mine = userId == store.me?.id
@@ -335,10 +336,12 @@ fun ProfileScreen(userId: String, serverId: String?) {
                     data.mutualServers.forEach { Item(it.name, it.roles.filter { r -> !r.everyone }.joinToString { r -> r.name }.ifEmpty { null }, leading = { ServerIcon(it.name, it.icon, 40.dp) }) { nav.navigate(ServerHome(it.id)) } }
                 }
                 if (server != null && member != null && !mine && !member.owner && store.can(server.id, Permission.BAN_MEMBERS)) Group { Item("Banir de ${server.name}", icon = Icons.Rounded.Gavel, danger = true) { banning = true } }
+                if (data.user.reportable(store.me)) Group { Item("Denunciar pessoa", icon = Icons.Rounded.Flag, danger = true) { reporting = true } }
             }
         }
         FilledIconButton({ nav.popBackStack() }, Modifier.statusBarsPadding().padding(8.dp).size(44.dp), colors = IconButtonDefaults.filledIconButtonColors(Color(0x99000000), Color.White)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") }
     }
+    if (reporting && data != null) ReportSheet(data.user) { reporting = false }
     if (banning && server != null && data != null) Confirm("Banir ${data.user.name}", "${data.user.name} sai de ${server.name} na hora e não consegue voltar pelo convite até ser desbanido.", "Banir", busy = task.busy, onDismiss = { banning = false }, extra = {
         OutlinedTextField(reason, { reason = it.take(512) }, label = { Text("Motivo (opcional)") }, shape = MaterialTheme.shapes.medium)
     }) { task { store.api.ban(server.id, userId, reason.trim()); banning = false; nav.popBackStack() } }

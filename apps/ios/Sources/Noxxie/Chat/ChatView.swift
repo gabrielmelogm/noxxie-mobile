@@ -18,6 +18,10 @@ struct ChatView: View {
     @State private var composerHeight: CGFloat = 60
     @State private var actionMessage: Message?
     @State private var pendingAction: (MessageAction, String)?
+    @State private var person: User?
+    @State private var report: ReportTarget?
+    /// A folha da pessoa fecha antes de abrir a da denúncia.
+    @State private var pendingReport: ReportTarget?
     /// Última mensagem lida quando a conversa abriu, para a linha "Novas mensagens".
     @State private var readUpTo: Int64?
     @FocusState private var composerFocused: Bool
@@ -51,6 +55,10 @@ struct ChatView: View {
                                 onActions: {
                                     dismissInput()
                                     actionMessage = message
+                                },
+                                onPerson: {
+                                    dismissInput()
+                                    person = message.author
                                 }
                             )
                             .id(message.id)
@@ -147,6 +155,16 @@ struct ChatView: View {
                 Color.clear.task { actionMessage = nil }
             }
         }
+        .sheet(item: $person, onDismiss: {
+            report = pendingReport
+            pendingReport = nil
+        }) { user in
+            PersonSheet(user: user) {
+                pendingReport = ReportTarget(user: user)
+                person = nil
+            }
+        }
+        .sheet(item: $report) { ReportSheet(target: $0) }
     }
 
     private static let bottom = "bottom"
@@ -185,6 +203,12 @@ struct ChatView: View {
             GlassNavTitle(title: user.name, subtitle: status.map { settingsString(Theme.statusLabel($0), locale: locale) }) {
                 AvatarView(user: user, size: 32, status: status)
             }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                dismissInput()
+                person = user
+            }
+            .accessibilityAddTraits(.isButton)
         } else {
             let server = app.servers.first { $0.id == chat.channel.serverId }
             GlassNavTitle(title: chat.channel.name, subtitle: server.map { server in
@@ -217,6 +241,8 @@ struct ChatView: View {
             editing = message
         case .delete:
             confirmDelete = message
+        case .report:
+            report = ReportTarget(user: message.author, message: message)
         }
     }
 
@@ -341,6 +367,7 @@ struct MessageRow: View {
     let grouped: Bool
     let chat: ChatModel
     let onActions: () -> Void
+    let onPerson: () -> Void
 
     var body: some View {
         if message.kind != nil {
@@ -374,7 +401,9 @@ struct MessageRow: View {
             if grouped {
                 Color.clear.frame(width: 36, height: 1)
             } else {
-                AvatarView(user: message.author)
+                Button(action: onPerson) { AvatarView(user: message.author) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(String(format: settingsString("Ver perfil de %@", locale: locale), message.author.name)))
             }
             VStack(alignment: .leading, spacing: 4) {
                 if let reply = message.replyTo {

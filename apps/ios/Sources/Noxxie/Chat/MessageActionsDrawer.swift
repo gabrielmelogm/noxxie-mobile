@@ -7,6 +7,7 @@ enum MessageAction {
     case copy
     case edit
     case delete
+    case report
 }
 
 struct MessageActionsDrawer: View {
@@ -21,6 +22,8 @@ struct MessageActionsDrawer: View {
 
     private static let quickReactions = ["👍", "❤️", "😂", "😮", "😢"]
     private var canManage: Bool { message.author.id == me && message.discordId == nil }
+    /// Mensagens importadas do Discord não têm conta para denunciar.
+    private var canReport: Bool { message.author.id != me && message.discordId == nil && message.author.removed != true }
     private var myReactions: Set<String> {
         guard let me else { return [] }
         return Set((message.reactions ?? []).filter { $0.users.contains(me) }.map(\.emoji))
@@ -39,7 +42,7 @@ struct MessageActionsDrawer: View {
                             actionRow("Responder", icon: "arrowshape.turn.up.left", action: .reply)
                                 .background(Theme.raised, in: .rect(cornerRadius: 14))
                         }
-                        if !message.content.isEmpty || canManage {
+                        if !message.content.isEmpty || canManage || canReport {
                             otherActions
                         }
                     }
@@ -127,6 +130,10 @@ struct MessageActionsDrawer: View {
                 actionRow("Editar", icon: "pencil", action: .edit)
                 Divider().padding(.leading, 48)
                 actionRow("Apagar", icon: "trash", action: .delete, role: .destructive)
+            }
+            if canReport {
+                if !message.content.isEmpty { Divider().padding(.leading, 48) }
+                actionRow("Denunciar mensagem", icon: "flag", action: .report, role: .destructive)
             }
         }
         .background(Theme.raised, in: .rect(cornerRadius: 14))
