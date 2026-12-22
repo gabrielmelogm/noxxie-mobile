@@ -4,3 +4,5 @@ product: Noxxie
 infoPath: Resources/Info.plist
 iconPath: Resources/AppIcon.png
 entitlementsPath: Resources/Noxxie.entitlements
+resources:
+  - Resources/PrivacyInfo.xcprivacy

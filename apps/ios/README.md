@@ -145,6 +145,23 @@ xtool dev build --ipa       # gera um .ipa
 xtool dev generate-xcode-project   # para abrir num Mac, se precisar
 ```
 
+### App Store
+
+```sh
+./scripts/build-store.sh 12   # número do build, maior que o último enviado
+```
+
+Gera `xtool/Noxxie.ipa` em modo release, com `aps-environment` de produção, sem mudar os arquivos
+do repositório. O arquivo sai **sem a assinatura de distribuição**: assinar com o certificado e o
+perfil da App Store e enviar ao App Store Connect são passos à parte, e a documentação do xtool que
+lemos não descreve nenhum dos dois. O caminho conhecido é um Mac com Xcode
+(`xtool dev generate-xcode-project`).
+
+- O app da loja não traz `embedded.mobileprovision`; sem ele, o token de push é registrado como de
+  produção (`PushEnvironment`).
+- `Resources/PrivacyInfo.xcprivacy` declara o uso de `UserDefaults` e os dados coletados. Mantenha-o
+  igual às respostas de privacidade do App Store Connect.
+
 ### Testes
 
 O `NoxxieKit` (modelos, REST, realtime e PKCE) compila e roda testes no Linux, sem o SDK do
