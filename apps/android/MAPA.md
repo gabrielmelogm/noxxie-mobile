@@ -89,7 +89,7 @@ Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o sit
 | Conversa | `messages`, `sendMessage`, `editMessage`, `deleteMessage`, `react`, `pin`, `pins`, `markRead` | `message.*`, `typing` |
 | Anexos e GIFs | `uploadFile`, `files`, `deleteFile`, `gifs` | |
 | DMs e amigos | `dms`, `openDm`, `friends`, `addFriend`, `acceptFriend`, `removeFriend` | `dm.created`, `friends.changed`, `presence.updated` |
-| Perfil | `profile`, `activities`, `updateProfile` | `user.updated`, `activity.updated` |
+| Perfil | `profile`, `activities`, `updateProfile`, `uploadAvatar`, `removeAvatar`, `discord`, `updateDiscord` | `user.updated`, `activity.updated` |
 | Busca | `search` | |
 | Convite | `previewInvite`, `joinInvite`, `shareInvite` | |
 | Sala de voz | `voiceConfig`, `voiceMute`, `voiceMove`, `voiceDisconnect` | `voice.*` |

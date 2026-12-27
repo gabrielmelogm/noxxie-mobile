@@ -132,6 +132,8 @@ object Demo {
         return when (route) {
             "GET me" -> json(levi)
             "PATCH me" -> json(levi.copy(name = field("name") ?: levi.name, pronouns = field("pronouns") ?: levi.pronouns, bio = field("bio") ?: levi.bio, banner = field("banner") ?: levi.banner))
+            "PUT me/avatar" -> json(levi.copy(avatar = "/api/files/demo/avatar.webp", avatarSource = "upload", avatarBytes = 38_912))
+            "DELETE me/avatar" -> json(levi)
             "GET servers" -> json(servers)
             "POST servers" -> json(invite(server = servers[0]))
             "GET servers/*/channels" -> json(if (id == "s1") channels else listOf(Channel("x1", id, "geral", ChannelType.TEXT), Channel("x2", id, "Sala geral", ChannelType.VOICE)))
