@@ -28,17 +28,12 @@ struct EditProfileView: View {
     @State private var pronouns: String
     @State private var bio: String
     @State private var banner: String
-    @State private var avatarChange: ProfileChanges.Media?
     @State private var bannerChange: ProfileChanges.Media?
-    @State private var picker: MediaField?
+    @State private var choosingBanner = false
+    @State private var notice: String?
     @State private var saving = false
     @State private var confirmingDiscard = false
     @State private var error: String?
-
-    private enum MediaField: String, Identifiable {
-        case avatar, banner
-        var id: Self { self }
-    }
 
     static let colors: [(key: String, title: String, color: Color)] = [
         ("brand", "Lima", Theme.brand), ("green", "Verde", Color(hex: 0x3BA55D)),
@@ -60,7 +55,6 @@ struct EditProfileView: View {
         if pronouns != (original.pronouns ?? "") { result.pronouns = pronouns }
         if bio != (original.bio ?? "") { result.bio = bio }
         if banner != (original.banner ?? "brand") { result.banner = banner }
-        result.avatarGif = avatarChange
         result.bannerGif = bannerChange
         return result
     }
@@ -68,17 +62,13 @@ struct EditProfileView: View {
     private var preview: User {
         var user = original
         user.name = name.isEmpty ? original.name : name
-        switch avatarChange {
-        case .replace(let gif):
-            user.avatar = gif.url
-            user.avatarStill = gif.still
-            user.avatarSource = "gif"
-        case .remove:
-            user.avatar = nil
-            user.avatarStill = nil
-            user.avatarSource = nil
-        case nil: break
-        }
+        // O avatar salva na hora, fora do "Salvar": vale sempre o da conta.
+        let account = app.me ?? original
+        user.avatar = account.avatar
+        user.avatarStill = account.avatarStill
+        user.avatarSource = account.avatarSource
+        user.avatarBytes = account.avatarBytes
+        user.limits = account.limits
         switch bannerChange {
         case .replace(let gif):
             user.bannerGif = gif.url
@@ -100,11 +90,7 @@ struct EditProfileView: View {
         } content: {
             profileCard
             if let error { Text(error).font(.footnote).foregroundStyle(Color(hex: 0xFF858C)) }
-            SettingsGroup("Avatar") {
-                mediaButton("Trocar avatar", color: Theme.brand) { picker = .avatar }
-                mediaButton("Remover", color: Color(hex: 0xFF858C)) { remove(.avatar) }
-                    .disabled(preview.avatarSource != "gif").opacity(preview.avatarSource == "gif" ? 1 : 0.45)
-            }
+            AvatarSection(user: preview, notice: $notice)
             VStack(alignment: .leading, spacing: 8) {
                 SettingsGroup("Sobre você") {
                     SettingsRow("Nome") {
@@ -146,9 +132,11 @@ struct EditProfileView: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 SettingsDivider()
-                mediaButton("Trocar GIF do banner", color: Theme.brand) { picker = .banner }
+                mediaButton("Trocar GIF do banner", color: Theme.brand) { choosingBanner = true }
                 if preview.bannerGif != nil {
-                    mediaButton("Remover GIF do banner", color: Color(hex: 0xFF858C)) { remove(.banner) }
+                    mediaButton("Remover GIF do banner", color: Color(hex: 0xFF858C)) {
+                        bannerChange = original.bannerGif != nil ? .remove : nil
+                    }
                 }
             }
             SettingsGroup("Sobre mim") {
@@ -162,21 +150,19 @@ struct EditProfileView: View {
         .confirmationDialog(settingsString("Descartar alterações?", locale: locale), isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button(settingsString("Descartar", locale: locale), role: .destructive) { dismiss() }
         }
-        .sheet(item: $picker) { field in
+        .modifier(SettingsNotice(text: $notice))
+        .sheet(isPresented: $choosingBanner) {
             NavigationStack {
                 GifPicker(onPick: { gif in
-                    switch field {
-                    case .avatar: avatarChange = .replace(gif)
-                    case .banner: bannerChange = .replace(gif)
-                    }
-                    picker = nil
+                    bannerChange = .replace(gif)
+                    choosingBanner = false
                 }, pickAccessibilityTitle: settingsString("Escolher GIF", locale: locale))
                 .padding(.horizontal, 14)
-                .navigationTitle(settingsString(field == .avatar ? "Trocar avatar" : "Trocar GIF do banner", locale: locale))
+                .navigationTitle(settingsString("Trocar GIF do banner", locale: locale))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(settingsString("Fechar", locale: locale)) { picker = nil }
+                        Button(settingsString("Fechar", locale: locale)) { choosingBanner = false }
                     }
                 }
             }
@@ -224,13 +210,6 @@ struct EditProfileView: View {
         .buttonStyle(.plain)
     }
 
-    private func remove(_ field: MediaField) {
-        switch field {
-        case .avatar: avatarChange = original.avatarSource == "gif" ? .remove : nil
-        case .banner: bannerChange = original.bannerGif != nil ? .remove : nil
-        }
-    }
-
     private func goBack() {
         if changes.isEmpty { dismiss() } else { confirmingDiscard = true }
     }
@@ -248,7 +227,6 @@ struct EditProfileView: View {
                 pronouns = user.pronouns ?? ""
                 bio = user.bio ?? ""
                 banner = user.banner ?? "brand"
-                avatarChange = nil
                 bannerChange = nil
             } catch is CancellationError {
             } catch {

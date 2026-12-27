@@ -86,6 +86,16 @@ class NoxxieApi(
         showProBadge?.let { put("showProBadge", it) }
         proBadgeIn?.let { places -> put("proBadgeIn", kotlinx.serialization.json.JsonArray(ProBadgePlace.normalized(places).map { kotlinx.serialization.json.JsonPrimitive(it.id) })) }
     }, "me")
+    /** Envia a foto de perfil já recortada em quadrado (JPEG, PNG ou WebP, até 2 MB). */
+    suspend fun uploadAvatar(image: ByteArray, type: String = "image/jpeg"): User =
+        avatarRoute { request("PUT", listOf("me", "avatar"), image.toRequestBody(type.toMediaType())) }
+    /** Tira a foto de qualquer origem: fica o avatar com a inicial. */
+    suspend fun removeAvatar(): User = avatarRoute { request("DELETE", listOf("me", "avatar")) }
+    /** Servidores antigos não têm a rota da foto (404 ou 405). */
+    private inline fun avatarRoute(call: () -> User): User = try { call() } catch (error: ApiException) {
+        if (error.status == 404 || error.status == 405) throw ApiException(error.status, "Este servidor do Noxxie ainda não aceita foto de perfil.")
+        throw error
+    }
     /** Ativa o Pro grátis da versão beta e devolve a própria conta. Com o beta encerrado, a API responde 409. */
     suspend fun startProTrial(): User = send("POST", json {}, "me", "pro", "trial")
     /** Limites dos planos e preço do Pro (configuração remota). */

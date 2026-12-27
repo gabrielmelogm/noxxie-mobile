@@ -5,7 +5,8 @@ import FoundationNetworking
 import Testing
 @testable import NoxxieKit
 
-@Suite struct PlanTests {
+// Em série: os testes de rede dividem o `StubURLProtocol`.
+@Suite(.serialized) struct PlanTests {
     let decoder = NoxxieJSON.decoder()
 
     @Test func decodesTheConfigWithPricing() throws {
@@ -168,6 +169,19 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     static var lastRequest: URLRequest? { lock.withLock { captured } }
+
+    /// O corpo da última requisição; o URLSession da Apple o entrega como stream.
+    static var lastBody: Data? {
+        guard let request = lastRequest else { return nil }
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { data.append(contentsOf: buffer[..<count]) }
+        return data
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "stub.test" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

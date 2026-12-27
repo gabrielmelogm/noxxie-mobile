@@ -378,8 +378,14 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
                         email = own.email, language = own.language, plan = own.plan, proUntil = own.proUntil,
                         proSince = own.proSince, proSource = own.proSource, showProBadge = own.showProBadge,
                         proBadgeIn = event.user.proBadgeIn ?: own.proBadgeIn,
-                        termsPending = own.termsPending, termsVersion = own.termsVersion,
+                        termsPending = own.termsPending, termsVersion = own.termsVersion, limits = own.limits,
+                        avatarBytes = own.avatarBytes.takeIf { event.user.avatar == own.avatar },
                     )
+                    // Foto nova: o tamanho dela só vem no `/me`.
+                    if (event.user.avatarSource == "upload" && event.user.avatar != own.avatar) scope.launch {
+                        val current = api
+                        runCatching { current.me() }.onSuccess { if (api === current) me = it }
+                    }
                 }
                 members.keys.toList().forEach { id ->
                     members[id] = members.getValue(id).map { if (it.user.id == event.user.id) it.copy(user = event.user) else it }

@@ -20,7 +20,7 @@ data class User(
     /** `brand`, `green`, `amber`, `red` ou `graphite`. */
     val banner: String = "brand",
     val avatar: String? = null,
-    /** `google`, `discord` ou `gif`. */
+    /** `google`, `discord`, `gif` ou `upload` (foto enviada, em `/api/files/...`). */
     val avatarSource: String? = null,
     /** Quadro parado do GIF, para quem reduz animações. */
     val avatarStill: String? = null,
@@ -51,6 +51,10 @@ data class User(
     val proSource: String? = null,
     /** Só na própria conta: mostrar o selo Pro. */
     val showProBadge: Boolean? = null,
+    /** Só na própria conta: limites do plano em vigor. */
+    val limits: PlanLimits? = null,
+    /** Só na própria conta: quanto a foto enviada ocupa na nuvem. */
+    val avatarBytes: Long? = null,
 )
 
 @Serializable

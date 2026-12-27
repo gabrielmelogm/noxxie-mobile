@@ -210,14 +210,13 @@ fun EditProfileScreen() {
     var pronouns by rememberSaveable { mutableStateOf(me.pronouns) }
     var bio by rememberSaveable { mutableStateOf(me.bio) }
     var banner by rememberSaveable { mutableStateOf(me.banner) }
-    var avatarGif by remember { mutableStateOf<Change<GifChoice>?>(null) }
     var bannerGif by remember { mutableStateOf<Change<GifChoice>?>(null) }
-    var picking by remember { mutableStateOf<String?>(null) }
-    val preview = me.copy(name = name.ifBlank { me.name }, banner = banner, avatar = avatarGif?.let { it.value?.url ?: if (me.avatarSource == "gif") null else me.avatar } ?: me.avatar.takeIf { avatarGif == null }, bannerGif = if (bannerGif != null) bannerGif?.value?.url else me.bannerGif)
-    val changed = name.trim() != me.name || pronouns != me.pronouns || bio != me.bio || banner != me.banner || avatarGif != null || bannerGif != null
+    var picking by remember { mutableStateOf(false) }
+    val preview = me.copy(name = name.ifBlank { me.name }, banner = banner, bannerGif = if (bannerGif != null) bannerGif?.value?.url else me.bannerGif)
+    val changed = name.trim() != me.name || pronouns != me.pronouns || bio != me.bio || banner != me.banner || bannerGif != null
     Screen("Perfil", actions = {
         CapsuleButton("Salvar", filled = changed && name.isNotBlank(), enabled = changed && name.isNotBlank() && !task.busy) {
-            task { store.profileChanged(store.api.updateProfile(name.trim(), pronouns, bio.trim(), banner, avatarGif = avatarGif, bannerGif = bannerGif)); store.notify("Perfil salvo."); nav.popBackStack() }
+            task { store.profileChanged(store.api.updateProfile(name.trim(), pronouns, bio.trim(), banner, bannerGif = bannerGif)); store.notify("Perfil salvo."); nav.popBackStack() }
         }
         Spacer(Modifier.width(8.dp))
     }) {
@@ -229,24 +228,21 @@ fun EditProfileScreen() {
                     Column(Modifier.padding(bottom = 4.dp)) { Text(preview.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); if (pronouns.isNotEmpty()) Text(pronouns, style = MaterialTheme.typography.bodySmall) }
                 }
             }
+            AvatarEditor(me)
             OutlinedTextField(name, { name = it.take(32) }, Modifier.fillMaxWidth(), label = { Text("Nome de exibição") }, singleLine = true, supportingText = { Text("É o nome que aparece nas mensagens e chamadas.") }, shape = MaterialTheme.shapes.medium)
             Dropdown("Pronomes", PRONOUNS + listOf(me.pronouns to me.pronouns).filter { own -> PRONOUNS.none { it.first == own.first } }, pronouns) { pronouns = it }
             OutlinedTextField(bio, { bio = it.take(190) }, Modifier.fillMaxWidth(), label = { Text("Sobre mim") }, minLines = 3, supportingText = { Text("${bio.length}/190") }, shape = MaterialTheme.shapes.medium)
-            Group("Avatar", "Um GIF do Klipy no lugar da foto. Sem ele, fica a foto do Google ou do Discord.") {
-                Item("Escolher GIF", icon = Icons.Rounded.Gif) { picking = "avatar" }
-                if (me.avatarSource == "gif" || avatarGif?.value != null) Item("Remover GIF", icon = Icons.Rounded.Close) { avatarGif = Change(null) }
-            }
             Text("Cor do banner", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BANNERS.forEach { (id, label) -> Box(Modifier.size(48.dp).clip(CircleShape).background(bannerColor(id)).then(if (banner == id) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier).clickable { banner = id }.semantics { contentDescription = label + if (banner == id) ", escolhida" else "" }) }
             }
             Group("GIF do banner") {
-                Item("Escolher GIF", icon = Icons.Rounded.Gif) { picking = "banner" }
+                Item("Escolher GIF", icon = Icons.Rounded.Gif) { picking = true }
                 if (preview.bannerGif != null) Item("Remover GIF", icon = Icons.Rounded.Close) { bannerGif = Change(null) }
             }
         }
     }
-    picking?.let { target -> GifSheet({ picking = null }) { if (target == "avatar") avatarGif = Change(it.choice()) else bannerGif = Change(it.choice()); picking = null } }
+    if (picking) GifSheet({ picking = false }) { bannerGif = Change(it.choice()); picking = false }
 }
 
 @Composable

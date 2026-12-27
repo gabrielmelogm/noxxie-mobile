@@ -24,7 +24,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>O Noxxie usa o microfone nas chamadas de voz.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>O Noxxie usa a câmera para a prévia e quando você liga o vídeo em uma chamada.</string>
+	<string>O Noxxie usa a câmera para a prévia, quando você liga o vídeo em uma chamada e para tirar sua foto de perfil.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
