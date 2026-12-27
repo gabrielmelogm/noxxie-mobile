@@ -156,6 +156,37 @@ public actor APIClient {
         try await send("PATCH", "/me", body: changes)
     }
 
+    /// Envia a foto de perfil já recortada em quadrado (JPEG, PNG ou WebP, até 2 MB).
+    public func uploadAvatar(_ image: Data, contentType: String = "image/jpeg") async throws -> User {
+        try await avatarRoute {
+            let data = try await perform("PUT", "/me/avatar", query: [], content: image, contentType: contentType, authenticated: true)
+            guard let user = try? decoder.decode(User.self, from: data) else { throw APIError.invalidResponse }
+            return user
+        }
+    }
+
+    /// Tira a foto de qualquer origem: fica o avatar com a inicial.
+    public func removeAvatar() async throws -> User {
+        try await avatarRoute { try await send("DELETE", "/me/avatar") }
+    }
+
+    /// Servidores antigos não têm a rota da foto (404 ou 405).
+    private func avatarRoute(_ request: () async throws -> User) async throws -> User {
+        do {
+            return try await request()
+        } catch APIError.server(let status, _) where status == 404 || status == 405 {
+            throw APIError.server(status: status, message: "Este servidor do Noxxie ainda não aceita foto de perfil.")
+        }
+    }
+
+    public func discordStatus() async throws -> DiscordStatus { try await send("GET", "/discord") }
+
+    /// Usa (ou deixa de usar) a foto do Discord. A API responde sem corpo: recarregue `/me`.
+    public func setDiscordAvatar(_ use: Bool) async throws {
+        struct Body: Encodable { let useAvatar: Bool }
+        try await sendEmpty("PATCH", "/discord/account", body: Body(useAvatar: use))
+    }
+
     /// Limites dos planos e preço do Pro (configuração remota).
     public func config() async throws -> AppConfig { try await send("GET", "/config") }
 
@@ -354,6 +385,11 @@ public actor APIClient {
     }
 
     private func perform<Body: Encodable>(_ method: String, _ path: String, query: [URLQueryItem], body: Body?, authenticated: Bool) async throws -> Data {
+        try await perform(method, path, query: query, content: try body.map { try encoder.encode($0) },
+                          contentType: "application/json", authenticated: authenticated)
+    }
+
+    private func perform(_ method: String, _ path: String, query: [URLQueryItem], content: Data?, contentType: String, authenticated: Bool) async throws -> Data {
         var components = URLComponents(string: baseURL.absoluteString + path)!
         if !query.isEmpty {
             components.queryItems = query
@@ -363,9 +399,9 @@ public actor APIClient {
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let body {
-            request.httpBody = try encoder.encode(body)
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let content {
+            request.httpBody = content
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
         if authenticated {
             guard let token else { throw APIError.unauthorized }

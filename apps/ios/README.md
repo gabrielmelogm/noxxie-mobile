@@ -17,6 +17,8 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
   a própria câmera com desfoque ou imagem de fundo
 - Configurações pela aba **Você**: conta, edição de perfil, idioma, notificações, dispositivos
   e volumes da chamada, sensibilidade do microfone e prévia da câmera
+- Foto de perfil: da galeria ou da câmera, com recorte circular (arrastar, pinça e zoom), GIF do
+  Klipy ou a foto do Discord. Sobe um quadrado de 512 px e o servidor compacta em WebP
 - Notificação push quando alguém de um servidor em comum entra numa sala de voz e você não
   está numa chamada, com o app aberto ou fechado (como no desktop)
 - Entrar em servidores por link ou código de convite, criar servidores, convidar pessoas

@@ -182,4 +182,10 @@ public enum PlanText {
         }
         return "\(mib.formatted(style)) MB"
     }
+
+    /// Tamanho de um arquivo: abaixo de 1 MB, em KB inteiros (nunca "0 KB").
+    public static func fileSize(_ bytes: Int64, locale: Locale = Locale(identifier: "pt-BR")) -> String {
+        let kib = Int64((Double(bytes) / 1024).rounded())
+        return kib < 1024 ? "\(max(kib, 1)) KB" : storage(bytes, locale: locale)
+    }
 }

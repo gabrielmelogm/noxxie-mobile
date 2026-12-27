@@ -175,12 +175,31 @@ final class AppModel {
     }
 
     func saveProfile(_ changes: ProfileChanges) async throws -> User {
+        try await changeProfile { try await $0.updateProfile(changes) }
+    }
+
+    func uploadAvatar(_ jpeg: Data) async throws -> User {
+        try await changeProfile { try await $0.uploadAvatar(jpeg) }
+    }
+
+    func removeAvatar() async throws -> User {
+        try await changeProfile { try await $0.removeAvatar() }
+    }
+
+    func useDiscordAvatar() async throws -> User {
+        try await changeProfile {
+            try await $0.setDiscordAvatar(true)
+            return try await $0.me()
+        }
+    }
+
+    private func changeProfile(_ change: @MainActor (APIClient) async throws -> User) async throws -> User {
         guard !savingProfile else { throw CancellationError() }
         savingProfile = true
         defer { savingProfile = false }
         let sessionID = self.sessionID
         do {
-            let updated = try await api.updateProfile(changes)
+            let updated = try await change(api)
             guard sessionID == self.sessionID else { throw CancellationError() }
             applyOwnProfile(updated)
             return updated
@@ -469,7 +488,12 @@ final class AppModel {
                 updated.termsPending = me.termsPending
                 updated.termsVersion = me.termsVersion
                 updated.proBadgeIn = me.proBadgeIn
+                if updated.avatar == me.avatar { updated.avatarBytes = me.avatarBytes }
                 self.me = updated
+                // Foto trocada em outro aparelho: o tamanho dela só vem no `/me`.
+                if updated.avatarOrigin == .upload, updated.avatarBytes == nil, !savingProfile {
+                    Task { await reloadMe() }
+                }
             }
         case .configUpdated:
             Task {

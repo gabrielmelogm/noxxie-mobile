@@ -11,6 +11,7 @@ public struct User: Codable, Hashable, Identifiable, Sendable {
     public var bio: String?
     public var banner: String?
     public var avatar: String?
+    /// `google`, `discord`, `gif` ou `upload` (foto enviada, em `/api/files/…`).
     public var avatarSource: String?
     public var avatarStill: String?
     public var bannerGif: String?
@@ -40,6 +41,8 @@ public struct User: Codable, Hashable, Identifiable, Sendable {
     public var showProBadge: Bool?
     /// Só na própria conta: limites do plano em vigor.
     public var limits: PlanLimits?
+    /// Só na própria conta: quanto a foto enviada ocupa na nuvem.
+    public var avatarBytes: Int64?
     /// Só na própria conta.
     public var admin: Bool?
     /// Só na própria conta: falta aceitar os termos da versão `termsVersion`.
