@@ -23,9 +23,10 @@ class ModerationTest {
         try { block(NoxxieApi(server.url("/api").toString(), session), server) } finally { server.close() }
     }
 
-    @Test fun `a permissão de castigo é o bit novo da API`() {
+    @Test fun `as permissões de castigo e do filtro são os bits da API`() {
         assertEquals(2048, Permission.TIMEOUT_MEMBERS.bit)
-        assertEquals(4095, Permission.entries.sumOf { it.bit })
+        assertEquals(4096, Permission.MANAGE_FILTER.bit)
+        assertEquals(8191, Permission.entries.sumOf { it.bit })
     }
 
     @Test fun `palavras e sites vão limpos para as listas`() {

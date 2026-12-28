@@ -52,7 +52,7 @@ final class ModerationModel {
 
     func myAccess(serverId: String) -> ServerAccess? { access(app?.me?.id, serverId: serverId) }
 
-    func canManageFilter(serverId: String) -> Bool { myAccess(serverId: serverId)?.can(.manageServer) == true }
+    func canManageFilter(serverId: String) -> Bool { myAccess(serverId: serverId)?.can(.manageFilter) == true }
     func canTimeout(serverId: String) -> Bool { myAccess(serverId: serverId)?.can(.timeoutMembers) == true }
 
     func activeTimeouts(serverId: String) -> [ServerTimeout] {

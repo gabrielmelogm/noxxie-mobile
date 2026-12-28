@@ -21,7 +21,9 @@ public struct ServerPermissions: OptionSet, Codable, Hashable, Sendable {
     public static let moveMembers = Self(rawValue: 1024)
     /// Dar castigo: impedir alguém de falar por um tempo.
     public static let timeoutMembers = Self(rawValue: 2048)
-    public static let all = Self(rawValue: 4095)
+    /// Ver e mudar o filtro de palavras.
+    public static let manageFilter = Self(rawValue: 4096)
+    public static let all = Self(rawValue: 8191)
 
     public init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(Int.self) }
     public func encode(to encoder: Encoder) throws {
