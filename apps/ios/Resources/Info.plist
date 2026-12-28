@@ -22,9 +22,13 @@
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>O Noxxie usa o microfone nas chamadas de voz.</string>
+	<string>O Noxxie usa o microfone nas chamadas de voz e para gravar o som dos vídeos que você envia.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>O Noxxie usa a câmera para a prévia, quando você liga o vídeo em uma chamada e para tirar sua foto de perfil.</string>
+	<string>O Noxxie usa a câmera para a prévia, quando você liga o vídeo em uma chamada, para tirar sua foto de perfil e para tirar fotos e gravar vídeos que você envia nas conversas.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>O Noxxie mostra suas fotos e vídeos recentes para você escolher o que enviar nas conversas.</string>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

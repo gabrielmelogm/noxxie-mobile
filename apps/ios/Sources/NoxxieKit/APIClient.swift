@@ -66,6 +66,8 @@ public actor APIClient {
     public let baseURL: URL
     private var token: String?
     private let session: URLSession
+    /// 15 MB numa rede de celular passam fácil dos 20 s das outras rotas.
+    private let uploads: URLSession
     private let decoder = NoxxieJSON.decoder()
     private let encoder = NoxxieJSON.encoder()
     private let gifCacheClock = ContinuousClock()
@@ -81,6 +83,10 @@ public actor APIClient {
         self.token = token
         configuration.timeoutIntervalForRequest = 20
         self.session = URLSession(configuration: configuration)
+        let uploadConfiguration = configuration.copy() as! URLSessionConfiguration
+        uploadConfiguration.timeoutIntervalForRequest = 120
+        uploadConfiguration.timeoutIntervalForResource = 15 * 60
+        self.uploads = URLSession(configuration: uploadConfiguration)
     }
 
     public func setToken(_ token: String?) {
@@ -239,6 +245,35 @@ public actor APIClient {
         return result
     }
 
+    /// Manda um arquivo para a nuvem da pessoa, com os bytes crus no corpo.
+    /// `progress` vai de 0 a 1 e chega fora do ator.
+    public func uploadFile(name: String, data: Data, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> CloudFile {
+        var request = try request("POST", "/files", query: [URLQueryItem(name: "name", value: name)], authenticated: true)
+        request.timeoutInterval = 120
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        request.setValue(String(data.count), forHTTPHeaderField: "Content-Length")
+        let body: Data
+        let response: URLResponse
+        do {
+            (body, response) = try await uploads.upload(for: request, from: data, delegate: UploadProgress(report: progress))
+        } catch {
+            // Descartar a mensagem cancela o envio: não é erro de rede.
+            try Task.checkCancellation()
+            throw APIError.network(error.localizedDescription)
+        }
+        let content = try checked(body, response)
+        guard let file = try? decoder.decode(CloudFile.self, from: content) else { throw APIError.invalidResponse }
+        return file
+    }
+
+    /// Espaço usado e total da pessoa na nuvem.
+    public func cloudStorage() async throws -> CloudStorage { try await send("GET", "/files") }
+
+    /// Prévia de um link do rascunho. Servidores antigos não têm a rota (404).
+    public func linkPreview(url: String) async throws -> LinkPreview {
+        try await send("GET", "/link-preview", query: [URLQueryItem(name: "url", value: url)])
+    }
+
     public func sendMessage(channelId: String, _ body: SendMessageBody) async throws -> Message {
         try await send("POST", "/channels/\(channelId)/messages", body: body)
     }
@@ -390,6 +425,22 @@ public actor APIClient {
     }
 
     private func perform(_ method: String, _ path: String, query: [URLQueryItem], content: Data?, contentType: String, authenticated: Bool) async throws -> Data {
+        var request = try request(method, path, query: query, authenticated: authenticated)
+        if let content {
+            request.httpBody = content
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw APIError.network(error.localizedDescription)
+        }
+        return try checked(data, response)
+    }
+
+    private func request(_ method: String, _ path: String, query: [URLQueryItem], authenticated: Bool) throws -> URLRequest {
         var components = URLComponents(string: baseURL.absoluteString + path)!
         if !query.isEmpty {
             components.queryItems = query
@@ -399,22 +450,15 @@ public actor APIClient {
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let content {
-            request.httpBody = content
-            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        }
         if authenticated {
             guard let token else { throw APIError.unauthorized }
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        return request
+    }
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw APIError.network(error.localizedDescription)
-        }
+    /// O corpo de uma resposta 2xx, ou o erro da API.
+    private func checked(_ data: Data, _ response: URLResponse) throws -> Data {
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         switch http.statusCode {
         case 200..<300:
@@ -425,5 +469,18 @@ public actor APIClient {
             let message = (try? decoder.decode(APIErrorBody.self, from: data))?.error
             throw APIError.server(status: http.statusCode, message: message ?? "Algo deu errado (\(http.statusCode)).")
         }
+    }
+}
+
+/// Repassa o quanto do corpo já foi enviado.
+private final class UploadProgress: NSObject, URLSessionTaskDelegate, Sendable {
+    private let report: @Sendable (Double) -> Void
+
+    init(report: @escaping @Sendable (Double) -> Void) { self.report = report }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        report(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
     }
 }

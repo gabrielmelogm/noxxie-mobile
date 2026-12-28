@@ -267,6 +267,8 @@ data class ChatMessage(
     val pinnedAt: String? = null,
     /** `member_left` é um aviso do sistema; null numa mensagem comum. */
     val kind: String? = null,
+    /** Prévia do primeiro link do texto. Uma API antiga não manda. */
+    val linkPreview: LinkPreview? = null,
 )
 
 @Serializable
@@ -310,6 +312,8 @@ data class NewMessage(
     /** Ids devolvidos por [NoxxieApi.uploadFile]. */
     val files: List<String> = emptyList(),
     val replyTo: String? = null,
+    /** Só vai no corpo quando é `false`: a pessoa tirou a prévia do link. */
+    val linkPreview: Boolean = true,
 )
 
 @Serializable

@@ -3,6 +3,7 @@ package dev.noxxie.android
 import dev.noxxie.api.*
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -61,6 +62,19 @@ object Demo {
     private fun msg(channel: String, author: User, minutes: Long, text: String, build: ChatMessage.() -> ChatMessage = { this }) =
         ChatMessage("${nextId++}", channel, "k$nextId", author, text, ago(minutes)).build()
 
+    /** Imagens e vídeo de exemplo que vêm no próprio app: `mediaUrl` deixa o endereço como está. */
+    private fun sample(name: String) = "android.resource://dev.noxxie.android/$name"
+    private fun photo(id: String, name: String, picture: String) = Attachment(id, name, sample("drawable/$picture"), 1_840_000, "image/jpeg", 400, 300)
+    private val video = Attachment("v1", "abertura.mp4", sample("raw/demo_video"), 4_200_000, "video/mp4", 640, 360)
+    private val previews = listOf(
+        LinkPreview("https://www.youtube.com/watch?v=jNQXAC9IVRw", "youtube.com", LinkKind.VIDEO, "Me at the zoo", image = LinkImage(sample("drawable/demo_trilha"), 1280, 720),
+            author = LinkAuthor("jawed"), duration = 19.0, player = "/api/embed/youtube/jNQXAC9IVRw"),
+        LinkPreview("https://exemplo.com/acessibilidade", "exemplo.com", LinkKind.ARTICLE, "Contraste não é detalhe: um guia para revisar telas", "O que conferir antes de chamar uma tela de pronta.", LinkImage(sample("drawable/demo_quadro"), 1200, 630)),
+        LinkPreview("https://x.com/exemplo/status/1", "x.com", LinkKind.POST, description = "Lançamos a versão nova hoje. Obrigado a quem testou!", author = LinkAuthor("Clube do Livro", "@exemplo"), publishedAt = ago(3000)),
+        LinkPreview("https://intranet.exemplo.com/pauta", "intranet.exemplo.com"),
+    )
+    private val uploads = mutableMapOf<String, CloudFile>()
+
     private val messages = listOf(
         msg("c2", felipe, 1500, "Deixei a pauta da semana no doc do time."),
         msg("c2", levi, 1490, "Valeu, Felipe. Amanhã eu fixo aqui."),
@@ -74,6 +88,14 @@ object Demo {
             copy(reactions = listOf(Reaction("👍", 2, listOf("u2", "u3"))),
                 attachments = listOf(Attachment("a1", "telas-configuracoes.pdf", "/api/files/a1/telas.pdf", 2_400_000, "application/pdf")))
         },
+        msg("c2", gabi, 20, "Fotos da trilha de domingo") {
+            copy(attachments = listOf(photo("p1", "trilha.jpg", "demo_trilha"), video, photo("p2", "mapa.jpg", "demo_quadro"), photo("p3", "cafe.jpg", "demo_cafe"), photo("p4", "chegada.jpg", "demo_trilha")))
+        },
+        msg("c2", bruno, 18, "A abertura ficou assim") { copy(attachments = listOf(video.copy(id = "v2"))) },
+        msg("c2", carla, 16, "Olhem este: ${previews[0].url}") { copy(linkPreview = previews[0]) },
+        msg("c2", ana, 14, previews[1].url) { copy(linkPreview = previews[1]) },
+        msg("c2", elisa, 12, previews[2].url) { copy(linkPreview = previews[2]) },
+        msg("c2", felipe, 10, "A pauta: ${previews[3].url}") { copy(linkPreview = previews[3]) },
         msg("c2", diego, 4, "Alguém sabe se a reunião de sexta foi mantida?"),
         msg("d1", ana, 1460, "Oi! Você vai conseguir apresentar as telas novas amanhã?"),
         msg("d1", levi, 1450, "Vou sim. Só falta fechar a parte de convites."),
@@ -109,21 +131,24 @@ object Demo {
         RealtimeEvent.Typing("c2", elisa),
     )
 
+    private fun preview(url: String) = previews.firstOrNull { it.url == url } ?: LinkPreview(url, url.substringAfter("://").substringBefore('/').removePrefix("www."))
+
     private inline fun <reified T> json(value: T) = NoxxieJson.encodeToString(value)
 
     fun interceptor(): Interceptor? = Interceptor { chain ->
         val request = chain.request()
         val path = request.url.encodedPath.removePrefix("/api/").split('/')
         val input = request.body?.let { body -> runCatching { NoxxieJson.parseToJsonElement(Buffer().also(body::writeTo).readUtf8()) as JsonObject }.getOrNull() }
-        fun field(name: String) = (input?.get(name) as? JsonPrimitive)?.contentOrNull
-        val body = answer(request.method, path, ::field, request.url.queryParameter("q").orEmpty())
+        fun field(name: String) = (input?.get(name) as? JsonPrimitive)?.contentOrNull ?: request.url.queryParameter(name)
+        val files = (input?.get("files") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        val body = answer(request.method, path, ::field, request.url.queryParameter("q").orEmpty(), files, request.body?.contentLength() ?: 0)
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(if (body == null) 404 else 200).message("")
             .body((body ?: """{"error":"Não disponível na demonstração."}""").toResponseBody("application/json".toMediaType())).build()
     }
 
     @Synchronized
-    private fun answer(method: String, path: List<String>, field: (String) -> String?, q: String): String? {
-        val route = "$method ${path.joinToString("/") { if (it.matches(Regex("[a-z]+"))) it else "*" }}"
+    private fun answer(method: String, path: List<String>, field: (String) -> String?, q: String, files: List<String>, size: Long): String? {
+        val route = "$method ${path.joinToString("/") { if (it.matches(Regex("[a-z-]+"))) it else "*" }}"
         val id = path.getOrElse(1) { "" }
         fun message(change: (ChatMessage) -> ChatMessage): ChatMessage {
             val index = messages.indexOfFirst { it.id == path[3] }
@@ -157,7 +182,10 @@ object Demo {
             "GET invites/*" -> json(invite(id, servers[1]))
             "POST invites/*/join" -> json(servers[1])
             "GET channels/*/messages" -> json(MessagePage(messages.filter { it.channelId == id }, false))
-            "POST channels/*/messages" -> msg(id, levi, 0, field("content").orEmpty()) { copy(clientId = field("clientId")!!) }.also { messages += it }.let { json(it) }
+            "POST channels/*/messages" -> msg(id, levi, 0, field("content").orEmpty()) {
+                copy(clientId = field("clientId")!!, attachments = files.mapNotNull(uploads::get).map { Attachment(it.id, it.name, it.url, it.size, it.contentType, it.width, it.height) },
+                    linkPreview = LinkPreview.firstLink(content)?.takeIf { field("linkPreview") != "false" }?.let(::preview))
+            }.also { messages += it }.let { json(it) }
             "PATCH channels/*/messages/*" -> json(message { it.copy(content = field("content")!!, editedAt = ago(0)) })
             "DELETE channels/*/messages/*" -> { messages.removeAll { it.id == path[3] }; "" }
             "POST channels/*/messages/*/report", "POST users/*/report" -> ""
@@ -197,6 +225,13 @@ object Demo {
                 channels.filter { it.name.contains(q, true) }.map { ChannelHit(it.id, "s1", "Estúdio Norte", it.name, it.type) },
                 everybody.filter { it.id != "u0" && it.name.contains(q, true) },
                 messages.filter { it.channelId == "c2" && it.content.contains(q, true) }.map { MessageHit(it.id, "c2", "geral", "s1", "Estúdio Norte", it.author, it.content, it.createdAt, it.mentions) }))
+            "GET link-preview" -> json(preview(field("url")!!))
+            "POST files" -> {
+                val name = field("name")!!
+                val type = java.net.URLConnection.guessContentTypeFromName(name) ?: "application/octet-stream"
+                val url = when (type.substringBefore('/')) { "image" -> sample("drawable/demo_trilha"); "video" -> sample("raw/demo_video"); else -> "/api/files/demo/arquivo" }
+                json(CloudFile("up${nextId++}", name, url, size, type, createdAt = ago(0)).also { uploads[it.id] = it })
+            }
             "GET files" -> json(FileGallery(listOf(
                 CloudFile("f1", "roteiro-sexta.pdf", "/api/files/f1/roteiro.pdf", 240_000, "application/pdf", createdAt = ago(500)),
                 CloudFile("f2", "planilha-custos.xlsx", "/api/files/f2/planilha.xlsx", 88_000, "application/vnd.ms-excel", createdAt = ago(4000)),

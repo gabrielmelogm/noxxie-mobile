@@ -66,6 +66,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.okhttp)
     implementation(libs.coil.gif)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
     implementation(libs.webrtc)
     implementation(libs.segmentation)
     implementation(libs.firebase.messaging)

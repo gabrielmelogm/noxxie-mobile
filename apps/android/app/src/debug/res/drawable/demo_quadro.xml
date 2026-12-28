@@ -1,0 +1,13 @@
+<!-- Imagem de exemplo da demonstração (`Demo.kt`). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="400dp" android:height="300dp" android:viewportWidth="400" android:viewportHeight="300">
+    <path android:pathData="M0,0h400v300h-400z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="0" android:startY="0" android:endX="400" android:endY="300" android:startColor="#FF2B2B33" android:endColor="#FF4A4A58" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFD4F542" android:pathData="M40,50h90v70h-90z" />
+    <path android:fillColor="#FF5DD38E" android:pathData="M155,50h90v70h-90z" />
+    <path android:fillColor="#FFF0B232" android:pathData="M270,50h90v70h-90z" />
+    <path android:fillColor="#FF7A5AF8" android:pathData="M40,145h90v70h-90z" />
+    <path android:fillColor="#FFE8E8E4" android:pathData="M155,145h205v70h-205z" />
+</vector>

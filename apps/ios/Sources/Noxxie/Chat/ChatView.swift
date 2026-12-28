@@ -14,6 +14,7 @@ struct ChatView: View {
     @State private var editText = ""
     @State private var confirmDelete: Message?
     @State private var showingMedia = false
+    @State private var showingAttachments = false
     @State private var chatHeight: CGFloat = 520
     @State private var composerHeight: CGFloat = 60
     @State private var actionMessage: Message?
@@ -89,8 +90,9 @@ struct ChatView: View {
                     if let user = dmUser, app.isBlocked(user.id) {
                         BlockedNotice(user: user)
                     } else {
-                        Composer(chat: chat, draft: $draft, focused: $composerFocused, showingMedia: mediaVisible) {
-                            toggleMedia()
+                        Composer(chat: chat, draft: $draft, focused: $composerFocused, showingMedia: mediaVisible, toggleMedia: toggleMedia) {
+                            dismissInput()
+                            showingAttachments = true
                         }
                     }
                 }
@@ -176,6 +178,7 @@ struct ChatView: View {
             }
         }
         .sheet(item: $report) { ReportSheet(target: $0) }
+        .modifier(AttachmentFlow(isPresented: $showingAttachments, tray: chat.tray))
     }
 
     private static let bottom = "bottom"
@@ -438,8 +441,11 @@ struct MessageRow: View {
                          + Text(message.editedAt != nil ? "  " + settingsString("(editada)", locale: locale) : "")
                             .font(.caption2).foregroundColor(Theme.muted))
                 }
-                ForEach(message.attachments ?? []) { attachment in
-                    AttachmentView(attachment: attachment)
+                if let attachments = message.attachments, !attachments.isEmpty {
+                    MessageAttachments(attachments: attachments)
+                }
+                if let preview = message.linkPreview {
+                    LinkPreviewCard(preview: preview, createdAt: message.editedAt ?? message.createdAt)
                 }
                 if let reactions = message.reactions, !reactions.isEmpty {
                     ReactionsBar(reactions: reactions, me: app.me?.id) { chat.toggleReaction($0, on: message) }
@@ -521,6 +527,7 @@ private struct ReactionsBar: View {
     }
 }
 
+/// Um anexo fora da grade: GIF, documento ou o que não existe mais.
 struct AttachmentView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.locale) private var locale
@@ -534,35 +541,9 @@ struct AttachmentView: View {
         } else if attachment.provider == "klipy" {
             GifPlayback(url: attachment.url, still: attachment.still, title: attachment.filename,
                         width: attachment.width, height: attachment.height)
-        } else if attachment.isImage, let url = app.api.mediaURL(attachment.url) {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
-                Theme.raised.overlay(ProgressView())
-                    .aspectRatio(aspect, contentMode: .fit)
-            }
-            .frame(maxWidth: 260, maxHeight: 260, alignment: .leading)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
         } else if let url = app.api.mediaURL(attachment.url) {
-            Link(destination: url) {
-                HStack {
-                    Image(systemName: "doc")
-                    VStack(alignment: .leading) {
-                        Text(attachment.filename).lineLimit(1)
-                        Text(ByteCountFormatter.string(fromByteCount: attachment.size, countStyle: .file))
-                            .font(.caption)
-                            .foregroundStyle(Theme.muted)
-                    }
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.raised))
-            }
+            DocumentCard(attachment: attachment, url: url)
         }
-    }
-
-    private var aspect: CGFloat {
-        guard let width = attachment.width, let height = attachment.height, height > 0 else { return 4 / 3 }
-        return CGFloat(width) / CGFloat(height)
     }
 }
 
@@ -583,8 +564,13 @@ private struct PendingRow: View {
                         .accessibilityHidden(true)
                     Label(gif.title.isEmpty ? "GIF" : gif.title, systemImage: "photo")
                         .foregroundStyle(item.failed ? .red : Theme.muted)
-                } else {
+                } else if !item.content.isEmpty {
                     Text(item.content).foregroundStyle(item.failed ? .red : Theme.muted)
+                }
+                if !item.files.isEmpty { PendingAttachments(item: item) }
+                if !item.failed, item.uploads.next != nil {
+                    Button(settingsString("Cancelar envio", locale: locale), role: .destructive) { chat.discard(item) }
+                        .font(.caption)
                 }
                 if item.failed {
                     HStack {
@@ -648,6 +634,11 @@ private struct Composer: View {
     var focused: FocusState<Bool>.Binding
     let showingMedia: Bool
     let toggleMedia: () -> Void
+    let openAttachments: () -> Void
+
+    @State private var link = LinkDraft()
+    /// `nil` sem link, enquanto busca ou se a busca falhou.
+    @State private var preview: LinkPreview?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -670,10 +661,12 @@ private struct Composer: View {
                     .frame(maxWidth: .infinity)
                     .padding()
             } else {
+                AttachmentTray(tray: chat.tray)
+                if let preview, link.url != nil {
+                    DraftLinkPreview(preview: preview, removed: link.removed) { link.setRemoved($0) }
+                }
                 HStack(alignment: .bottom, spacing: 8) {
-                    GlassIconButton(symbol: showingMedia ? "keyboard" : "plus",
-                                    label: showingMedia ? "Voltar ao teclado" : "Abrir emojis e GIFs",
-                                    size: 48, action: toggleMedia)
+                    GlassIconButton(symbol: "plus", label: "Anexar foto, vídeo ou documento", size: 48, action: openAttachments)
                     HStack(alignment: .bottom, spacing: 4) {
                         TextField(placeholder, text: $draft, axis: .vertical)
                             .lineLimit(1...5)
@@ -681,23 +674,26 @@ private struct Composer: View {
                             .padding(.leading, 16)
                             .padding(.vertical, 13)
                             .frame(minHeight: 48)
-                            .onChange(of: draft) { _, text in if !text.isEmpty { chat.userIsTyping() } }
+                            .onChange(of: draft, initial: true) { old, text in
+                                link.update(text)
+                                if !text.isEmpty, text != old { chat.userIsTyping() }
+                            }
+                        Button(action: toggleMedia) {
+                            Image(systemName: showingMedia ? "keyboard" : "face.smiling")
+                                .font(.system(size: 21))
+                                .foregroundStyle(Theme.inkMuted)
+                                .frame(width: 40, height: 40)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 4)
+                        .padding(.trailing, canSend ? 0 : 4)
+                        .accessibilityLabel(Text(settingsString(showingMedia ? "Voltar ao teclado" : "Abrir emojis e GIFs", locale: locale)))
                         if canSend {
-                            GlassIconButton(symbol: "arrow.up", label: "Enviar", size: 40, tinted: true) {
-                                chat.send(draft)
-                                draft = ""
-                            }
-                            .padding(4)
-                        } else {
-                            Button(action: toggleMedia) {
-                                Image(systemName: showingMedia ? "keyboard" : "face.smiling")
-                                    .font(.system(size: 21))
-                                    .foregroundStyle(Theme.inkMuted)
-                                    .frame(width: 40, height: 40)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(4)
-                            .accessibilityLabel(Text(settingsString(showingMedia ? "Voltar ao teclado" : "Abrir emojis e GIFs", locale: locale)))
+                            GlassIconButton(symbol: "arrow.up", label: sendLabel, size: 40, tinted: true, action: send)
+                                .disabled(chat.tray.preparing > 0)
+                                .opacity(chat.tray.preparing > 0 ? 0.5 : 1)
+                                .padding(.vertical, 4)
+                                .padding(.trailing, 4)
                         }
                     }
                     .glass(in: .rect(cornerRadius: 24, style: .continuous), interactive: false)
@@ -705,16 +701,42 @@ private struct Composer: View {
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
                 .padding(.bottom, 8)
+                .task(id: link.url) { await loadPreview() }
             }
         }
     }
 
     private var canSend: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        chat.tray.count > 0 || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func send() {
+        link.update(draft)
+        chat.send(draft, linkPreview: link.sendFlag)
+        draft = ""
+    }
+
+    /// Espera a pessoa parar de digitar o link. Qualquer erro, inclusive de um
+    /// servidor sem a rota, deixa o rascunho sem prévia.
+    private func loadPreview() async {
+        preview = nil
+        guard let url = link.url else { return }
+        try? await Task.sleep(for: .milliseconds(500))
+        guard !Task.isCancelled, let found = try? await app.api.linkPreview(url: url), !Task.isCancelled, found.kind != .loading else { return }
+        preview = found
+    }
+
+    private var sendLabel: String {
+        let count = chat.tray.count
+        guard count > 0 else { return "Enviar" }
+        return count == 1
+            ? settingsString("Enviar com 1 anexo", locale: locale)
+            : String(format: settingsString("Enviar com %lld anexos", locale: locale), locale: locale, Int64(count))
     }
 
     private var placeholder: String {
-        chat.channel.type == .dm
+        if chat.tray.count > 0 { return settingsString("Adicionar legenda", locale: locale) }
+        return chat.channel.type == .dm
             ? String(format: settingsString("Escrever para %@", locale: locale),
                      app.conversations.first { $0.channel.id == chat.channel.id }?.user.name ?? chat.channel.name)
             : String(format: settingsString("Escrever em %@", locale: locale), chat.channel.name)

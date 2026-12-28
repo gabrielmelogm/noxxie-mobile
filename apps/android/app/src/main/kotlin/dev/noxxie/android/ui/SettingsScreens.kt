@@ -448,7 +448,7 @@ fun FilesScreen() {
             items(shown, { it.id }) { file ->
                 val url = store.api.mediaUrl(file.url)
                 val image = file.contentType.startsWith("image/")
-                Item(file.name, "${fileSize(file.size)} · ${shortDate(file.createdAt)}", leading = { if (image) AsyncImage(url, null, Modifier.size(44.dp).clip(MaterialTheme.shapes.medium)) else FileIcon(file.contentType) }, trailing = { IconButton({ deleting = file }) { Icon(Icons.Rounded.Delete, "Apagar ${file.name}") } }) { if (image) nav.navigate(Media(url, file.name)) else links.openUri(url) }
+                Item(file.name, "${fileSize(file.size)} · ${shortDate(file.createdAt)}", leading = { if (image) AsyncImage(url, null, Modifier.size(44.dp).clip(MaterialTheme.shapes.medium)) else FileIcon(file.contentType) }, trailing = { IconButton({ deleting = file }) { Icon(Icons.Rounded.Delete, "Apagar ${file.name}") } }) { if (image) nav.navigate(media(listOf(MediaEntry(url, file.name)))) else links.openUri(url) }
             }
         }
     }
