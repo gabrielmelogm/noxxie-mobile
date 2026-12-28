@@ -30,7 +30,7 @@ fun ServerModerationScreen(serverId: String) {
     val store = LocalStore.current
     val task = rememberTask()
     val server = store.server(serverId) ?: return Loading()
-    val filters = store.can(serverId, Permission.MANAGE_FILTER)
+    val filters = store.moderation.canFilter(serverId)
     val timeouts = store.moderation.canGive(serverId)
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val shown = if (tab == 0 && filters || !timeouts) 0 else 1

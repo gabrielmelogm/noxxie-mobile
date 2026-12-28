@@ -52,7 +52,8 @@ final class ModerationModel {
 
     func myAccess(serverId: String) -> ServerAccess? { access(app?.me?.id, serverId: serverId) }
 
-    func canManageFilter(serverId: String) -> Bool { myAccess(serverId: serverId)?.can(.manageFilter) == true }
+    /// O filtro é só do dono, seja qual for o cargo.
+    func canManageFilter(serverId: String) -> Bool { myAccess(serverId: serverId)?.owner == true }
     func canTimeout(serverId: String) -> Bool { myAccess(serverId: serverId)?.can(.timeoutMembers) == true }
 
     func activeTimeouts(serverId: String) -> [ServerTimeout] {

@@ -12,10 +12,8 @@ import FoundationNetworking
 
     @Test func mirrorsTheAPIBits() {
         #expect(ServerPermissions.timeoutMembers.rawValue == 2048)
-        #expect(ServerPermissions.manageFilter.rawValue == 4096)
-        #expect(!ServerPermissions.manageServer.contains(.manageFilter))
         let known: ServerPermissions = [.manageServer, .manageChannels, .manageRoles, .createInvite, .manageMessages, .mentionEveryone,
-                                        .banMembers, .pinMessages, .callMembers, .muteMembers, .moveMembers, .timeoutMembers, .manageFilter]
+                                        .banMembers, .pinMessages, .callMembers, .muteMembers, .moveMembers, .timeoutMembers]
         #expect(known == .all)
     }
 

@@ -35,6 +35,8 @@ class Moderation(private val store: Store, private val scope: CoroutineScope) {
     fun active(serverId: String) = timeouts[serverId]?.active.orEmpty().filter { Timeouts.active(it.expiresAt, now) }
     /** O castigo de alguém, para quem pode dar castigo ali. */
     fun of(userId: String, serverId: String?) = serverId?.let { id -> active(id).firstOrNull { it.user.id == userId } }
+    /** O filtro é só do dono, seja qual for o cargo. */
+    fun canFilter(serverId: String) = store.me?.id?.let { it == store.server(serverId)?.ownerId } == true
     fun canGive(serverId: String) = store.can(serverId, Permission.TIMEOUT_MEMBERS)
 
     /** O cargo mais alto da pessoa, ou null só com o @everyone. */

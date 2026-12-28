@@ -290,7 +290,7 @@ fun AvatarStack(users: List<User>, speaking: String? = null, size: androidx.comp
     }
 }
 
-private val SETTINGS_PERMISSIONS = setOf(Permission.MANAGE_SERVER, Permission.MANAGE_ROLES, Permission.CREATE_INVITE, Permission.BAN_MEMBERS, Permission.TIMEOUT_MEMBERS, Permission.MANAGE_FILTER)
+private val SETTINGS_PERMISSIONS = setOf(Permission.MANAGE_SERVER, Permission.MANAGE_ROLES, Permission.CREATE_INVITE, Permission.BAN_MEMBERS, Permission.TIMEOUT_MEMBERS)
 
 @Composable
 fun VoiceFlags(person: VoiceParticipant) {

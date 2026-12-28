@@ -44,7 +44,7 @@ fun ServerSettingsScreen(serverId: String) {
                 Item("Pessoas", icon = Icons.Rounded.Group, chevron = true) { nav.navigate(Members(serverId)) }
                 if (store.can(serverId, Permission.CREATE_INVITE)) Item("Convites", icon = Icons.Rounded.Link, chevron = true) { nav.navigate(ServerInvites(serverId)) }
                 if (store.can(serverId, Permission.BAN_MEMBERS)) Item("Banimentos", icon = Icons.Rounded.Gavel, chevron = true) { nav.navigate(ServerBans(serverId)) }
-                if (store.can(serverId, Permission.MANAGE_FILTER) || store.moderation.canGive(serverId)) Item("Moderação", "Filtro de palavras e castigos", Icons.Rounded.GppMaybe, chevron = true) { nav.navigate(ServerModeration(serverId)) }
+                if (store.moderation.canFilter(serverId) || store.moderation.canGive(serverId)) Item("Moderação", if (store.moderation.canFilter(serverId)) "Filtro de palavras e castigos" else "Castigos", Icons.Rounded.GppMaybe, chevron = true) { nav.navigate(ServerModeration(serverId)) }
                 if (store.can(serverId, Permission.MANAGE_SERVER)) Item("Discord", "Trazer canais e mensagens", Icons.Rounded.CloudSync, chevron = true) { nav.navigate(ServerDiscord(serverId)) }
             }
             Group { Item("Sair do servidor", icon = Icons.AutoMirrored.Rounded.Logout, danger = true) { nav.navigate(LeaveServer(serverId)) } }
@@ -143,7 +143,6 @@ private val PERMISSIONS = listOf(
     Triple(Permission.MUTE_MEMBERS, "Silenciar membros", "Desligar o microfone de pessoas com cargos abaixo."),
     Triple(Permission.MOVE_MEMBERS, "Mover membros", "Mover pessoas de sala ou desconectá-las da chamada."),
     Triple(Permission.TIMEOUT_MEMBERS, "Dar castigo", "Impedir pessoas com cargos abaixo de falar, reagir e entrar nas salas de voz por um tempo."),
-    Triple(Permission.MANAGE_FILTER, "Gerenciar filtro de palavras", "Ver e mudar as palavras e os links bloqueados e quem fica de fora do filtro."),
 )
 
 @Composable
