@@ -57,6 +57,7 @@ struct ServersView: View {
                     GlassNavBar {
                         Spacer()
                     } trailing: {
+                        GlassIconButton(symbol: "magnifyingglass", label: "Buscar mensagens") { path.append(SearchRoute()) }
                         GlassIconButton(symbol: "plus", label: "Entrar ou criar servidor") { adding = true }
                     }
                     ConnectionBanner()
@@ -67,6 +68,7 @@ struct ServersView: View {
                 AddServerSheet { server in path.append(server) }
             }
             .navigationDestination(for: Server.self) { ChannelsView(server: $0) }
+            .navigationDestination(for: SearchRoute.self) { _ in SearchView { path.append($0) } }
             .navigationDestination(for: Channel.self) { ChatView(chat: app.chat(for: $0)) }
         }
         .onChange(of: app.openingServer) { _, server in

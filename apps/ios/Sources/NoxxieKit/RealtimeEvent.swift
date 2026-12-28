@@ -17,7 +17,8 @@ public enum RealtimeEvent: Sendable {
     case typing(channelId: String, user: User)
 
     case presenceUpdated(userId: String, status: PresenceStatus)
-    case readUpdated(channelId: String, lastReadId: String)
+    /// `unread`: o que ainda falta ler; servidores antigos não mandam.
+    case readUpdated(channelId: String, lastReadId: String, unread: Int?)
     case dmCreated(Conversation)
     case friendsChanged
     /// A própria pessoa bloqueou ou desbloqueou alguém, neste ou em outro aparelho.
@@ -85,7 +86,7 @@ public enum RealtimeEvent: Sendable {
             return .presenceUpdated(userId: p.userId, status: p.status)
         case "read.updated":
             let p = try payload(ReadUpdated.self)
-            return .readUpdated(channelId: p.channelId, lastReadId: p.lastReadId)
+            return .readUpdated(channelId: p.channelId, lastReadId: p.lastReadId, unread: p.unread)
         case "dm.created": return .dmCreated(try payload(DMCreated.self).conversation)
         case "friends.changed": return .friendsChanged
         case "blocks.changed": return .blocksChanged
@@ -138,7 +139,7 @@ public enum RealtimeEvent: Sendable {
     private struct MessageReactions: Decodable { let channelId: String; let messageId: String; let reactions: [Reaction] }
     private struct Typing: Decodable { let channelId: String; let user: User }
     private struct Presence: Decodable { let userId: String; let status: PresenceStatus }
-    private struct ReadUpdated: Decodable { let channelId: String; let lastReadId: String }
+    private struct ReadUpdated: Decodable { let channelId: String; let lastReadId: String; let unread: Int? }
     private struct DMCreated: Decodable { let conversation: Conversation }
     private struct UserPayload: Decodable { let user: User }
     private struct ChannelPayload: Decodable { let channel: Channel }
