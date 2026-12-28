@@ -275,6 +275,8 @@ data class ChatMessage(
     val kind: String? = null,
     /** Prévia do primeiro link do texto. Uma API antiga não manda. */
     val linkPreview: LinkPreview? = null,
+    /** A mensagem que esta encaminha. [content] e [attachments] só repetem a cópia para apps antigos. */
+    val forwarded: ForwardedMessage? = null,
 )
 
 @Serializable

@@ -16,6 +16,8 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
   e um botão volta ao final quando se está a mais de uma tela dele
 - Busca de mensagens nos servidores e nas conversas diretas, pela lupa de **Servidores** e de
   **Mensagens**, abrindo a conversa na mensagem achada
+- Encaminhar uma mensagem (segurar nela) para até 5 canais ou conversas, com comentário; a origem
+  aparece no cartão e abre o canal, sem revelar canais privados a quem não tem acesso
 - Envio de fotos, vídeos e documentos pelo **+**: recentes, galeria inteira, câmera e arquivos, até
   10 por mensagem e 15 MB cada, com legenda, progresso e reenvio que não sobe de novo o que já
   subiu. HEIC vira JPEG e MOV vira MP4 (H.264), porque a API não reconhece os originais como mídia,

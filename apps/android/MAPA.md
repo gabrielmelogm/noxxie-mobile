@@ -16,6 +16,7 @@ O app Android é mais um cliente da mesma API: mesmas contas, servidores e canai
 | `LinkPreview.kt` | Prévia de link: tipos, prazo da busca, player aceito e qual link do texto conta | |
 | `ChatScroll.kt` | Rolagem e leitura do chat: onde abre, guia de não lidas, volta ao final; trecho da busca | `apps/desktop/src/lib/chatScroll.ts` |
 | `Moderation.kt` | Filtro de palavras do servidor e castigos: tipos, prazos e textos | `packages/shared/src/index.ts` |
+| `Forward.kt` | Mensagem encaminhada: origem, destinos e ids do envio | `packages/shared/src/index.ts` |
 | `MediaUpload.kt` | Limites, avisos e textos do envio de mídias; HEIC e grade | |
 
 Ficaram de fora: `screen.*` (desenho na tela compartilhada) e `app.update` (versão do desktop), que
@@ -105,7 +106,7 @@ Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o sit
 | Entrar | `googleConfig`, `googleLogin`, `discordAuthStart`, `discordLogin`, `discordConsent` | |
 | Servidores e canais | `servers`, `channels`, `reads`, `mutes` | `server.*`, `channel.*`, `channels.changed`, `read.updated` |
 | Categorias e ordem | `categories`, `createCategory`, `updateCategory`, `categoryAccess`, `deleteCategory`, `collapseCategory`, `moveChannel` | `categories.changed`, `category.collapsed` |
-| Conversa | `messages`, `sendMessage`, `linkPreview`, `editMessage`, `deleteMessage`, `react`, `pin`, `pins`, `markRead` | `message.*`, `typing` |
+| Conversa | `messages`, `sendMessage`, `forwardMessage`, `linkPreview`, `editMessage`, `deleteMessage`, `react`, `pin`, `pins`, `markRead` | `message.*`, `typing` |
 | Anexos e GIFs | `uploadFile`, `files`, `deleteFile`, `gifs` | |
 | DMs e amigos | `dms`, `openDm`, `friends`, `addFriend`, `acceptFriend`, `removeFriend` | `dm.created`, `friends.changed`, `presence.updated` |
 | Perfil | `profile`, `activities`, `updateProfile`, `uploadAvatar`, `removeAvatar`, `discord`, `updateDiscord` | `user.updated`, `activity.updated` |

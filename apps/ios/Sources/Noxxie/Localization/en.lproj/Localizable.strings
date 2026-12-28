@@ -592,7 +592,6 @@
 "Mensagens destes cargos e destes canais não passam pelo filtro do servidor." = "Messages from these roles and in these channels don't go through the server's filter.";
 "O servidor ainda não tem cargos." = "The server has no roles yet.";
 "Filtro salvo. Vale para mensagens novas e editadas a partir de agora." = "Filter saved. It applies to messages sent and edited from now on.";
-"Salvar alterações" = "Save changes";
 "Remover %@" = "Remove %@";
 "\"%@\" já está na lista." = "\"%@\" is already on the list.";
 "A lista já tem o máximo de %lld." = "The list already has the maximum of %lld.";
@@ -616,3 +615,29 @@
 "Encerrado antes por %@" = "Ended early by %@";
 "Encerrar agora" = "End now";
 "Encerrar agora o castigo de %@" = "End %@'s timeout now";
+
+"Encaminhar" = "Forward";
+"Para um canal ou conversa direta" = "To a channel or direct message";
+"Encaminhada de %@" = "Forwarded from %@";
+"Encaminhada de um canal privado" = "Forwarded from a private channel";
+"Encaminhada de outro servidor" = "Forwarded from another server";
+"Encaminhada de uma conversa direta" = "Forwarded from a direct message";
+"Mensagem encaminhada" = "Forwarded message";
+"Abre a conversa de origem" = "Opens the original conversation";
+"Esta mídia foi excluída por quem enviou." = "This media was deleted by the sender.";
+"Mídia" = "Media";
+"Buscar pessoas e canais" = "Search people and channels";
+"%@ de %@" = "%@ of %@";
+"Canais" = "Channels";
+"Canal" = "Channel";
+"Canal privado" = "Private channel";
+"Nenhum destino com esse nome." = "No destination with that name.";
+"Alguns servidores não carregaram." = "Some servers did not load.";
+"Se a mensagem vier de um canal privado, quem não tem acesso vê só “canal privado” como origem. Até 5 destinos." = "If the message comes from a private channel, people without access only see “private channel” as its origin. Up to 5 destinations.";
+"Adicionar um comentário" = "Add a comment";
+"Escolha um destino" = "Choose a destination";
+"Encaminhar para %@ destino" = "Forward to %@ destination";
+"Encaminhar para %@ destinos" = "Forward to %@ destinations";
+"Encaminhada para %@ destino." = "Forwarded to %@ destination.";
+"Encaminhada para %@ destinos." = "Forwarded to %@ destinations.";
+"Não foi para %@: %@" = "Not sent to %@: %@";

@@ -282,6 +282,15 @@ public actor APIClient {
         try await send("POST", "/channels/\(channelId)/messages", body: body)
     }
 
+    /// Copia uma mensagem para outros canais e conversas; cada destino responde por si.
+    public func forwardMessage(channelId: String, messageId: String, to destinations: [ForwardTarget], comment: String) async throws -> [ForwardResult] {
+        struct Body: Encodable { let destinations: [ForwardTarget]; let comment: String }
+        struct Response: Decodable { let results: [ForwardResult] }
+        let response: Response = try await send("POST", "/channels/\(channelId)/messages/\(messageId)/forward",
+                                                body: Body(destinations: destinations, comment: comment))
+        return response.results
+    }
+
     public func editMessage(channelId: String, messageId: String, content: String) async throws -> Message {
         struct Body: Encodable { let content: String }
         return try await send("PATCH", "/channels/\(channelId)/messages/\(messageId)", body: Body(content: content))

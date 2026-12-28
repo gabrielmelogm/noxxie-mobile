@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.Forward
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -107,6 +108,7 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
     var reacting by remember { mutableStateOf<ChatMessage?>(null) }
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
     var reporting by remember { mutableStateOf<ChatMessage?>(null) }
+    var forwarding by remember { mutableStateOf<ChatMessage?>(null) }
     // Mensagens de quem foi bloqueado que a pessoa pediu para ver.
     val revealed = remember(channelId) { mutableStateListOf<String>() }
     val firstUnread = log?.firstUnread(store.me?.id)?.id
@@ -203,8 +205,9 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
     }
 
     acting?.let { message ->
-        MessageSheet(message, serverId, { acting = null }, { reply = message; editing = null }, { editing = message; reply = null }, { deleting = message }, { reporting = message }, { reacting = message })
+        MessageSheet(message, serverId, { acting = null }, { reply = message; editing = null }, { editing = message; reply = null }, { deleting = message }, { reporting = message }, { reacting = message }, { forwarding = message })
     }
+    forwarding?.let { message -> ForwardDialog(message) { forwarding = null } }
     reporting?.let { message -> ReportSheet(message.author, message) { reporting = null } }
     reacting?.let { message -> EmojiSheet({ reacting = null }) { store.react(message, it); reacting = null } }
     deleting?.let { message ->
@@ -291,10 +294,10 @@ private fun MessageRow(item: ChatItem, serverId: String?, grouped: Boolean, high
                     Text(clock(message.createdAt), color = noxxie.subtle, style = MaterialTheme.typography.labelSmall)
                     if (message.pinnedAt != null) Icon(Icons.Rounded.PushPin, "Fixada", Modifier.size(14.dp), noxxie.subtle)
                 }
-                if (message.content.isNotEmpty()) Text(messageText(message.content, message.mentions, store.me?.id), style = MaterialTheme.typography.bodyLarge)
+                if (message.ownContent.isNotEmpty()) Text(messageText(message.ownContent, message.mentions, store.me?.id), style = MaterialTheme.typography.bodyLarge)
                 if (message.editedAt != null) Text("editada", color = noxxie.subtle, style = MaterialTheme.typography.labelSmall)
                 if ("invite=" in message.content) inviteCode(message.content)?.let { InviteCard(it) }
-                MessageAttachments(message.attachments)
+                message.forwarded?.let { ForwardedCard(it) } ?: MessageAttachments(message.attachments)
                 message.linkPreview?.let { LinkCard(it, message.editedAt ?: message.createdAt) }
                 if (message.reactions.isNotEmpty()) FlowRow(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
                     message.reactions.forEach { reaction ->
@@ -367,7 +370,7 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(editing?.id) { editing?.let { val shown = mentionText(it.content, it.mentions); text = TextFieldValue(shown, TextRange(shown.length)); focus.requestFocus(); keyboard?.show() } }
+    LaunchedEffect(editing?.id) { editing?.let { val shown = mentionText(it.ownContent, it.mentions); text = TextFieldValue(shown, TextRange(shown.length)); focus.requestFocus(); keyboard?.show() } }
     LaunchedEffect(reply?.id) { if (reply != null) { focus.requestFocus(); keyboard?.show() } }
 
     fun attach(uris: List<Uri>) = tray.add(context, store, uris)
@@ -409,11 +412,11 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
 
     val body = text.text.trim()
     val ready = files.all { it.ready != null }
-    val canSend = (body.isNotEmpty() || (editing == null && files.isNotEmpty())) && ready && body.length <= MAX_TEXT
+    val canSend = (body.isNotEmpty() || (editing == null && files.isNotEmpty()) || editing?.forwarded != null) && ready && body.length <= MAX_TEXT
     fun send() {
         if (!canSend) return
         val encoded = encodeMentions(body, people, everyone)
-        if (editing != null) { if (encoded != editing.content || warning != null) store.editMessage(editing, encoded); onEditDone() }
+        if (editing != null) { if (encoded != editing.ownContent || warning != null) store.editMessage(editing, encoded); onEditDone() }
         else { store.send(channel.id, encoded, files = files.mapNotNull { it.ready }, replyTo = reply, linkPreview = link == null || bare != link); tray.clear(); bare = null; onReplyDone() }
         text = TextFieldValue()
         refusal = null
@@ -461,7 +464,7 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
                             }
                         },
                     )
-                    if (body.isNotEmpty() || files.isNotEmpty()) BrandIconButton(if (editing != null) Icons.Rounded.Check else Icons.Rounded.ArrowUpward, if (editing != null) "Salvar" else MediaUpload.sendLabel(files.size), 40.dp, 20.dp, canSend, ::send)
+                    if (body.isNotEmpty() || files.isNotEmpty() || editing?.forwarded != null) BrandIconButton(if (editing != null) Icons.Rounded.Check else Icons.Rounded.ArrowUpward, if (editing != null) "Salvar" else MediaUpload.sendLabel(files.size), 40.dp, 20.dp, canSend, ::send)
                     else BarButton(Icons.Rounded.Mood, "Inserir emoji", size = 40.dp, iconSize = 22.dp) { sheet = "emoji" }
                 }
             }
@@ -483,7 +486,7 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
 }
 
 @Composable
-private fun MessageSheet(message: ChatMessage, serverId: String?, onDismiss: () -> Unit, onReply: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onReport: () -> Unit, onMoreEmoji: () -> Unit) {
+private fun MessageSheet(message: ChatMessage, serverId: String?, onDismiss: () -> Unit, onReply: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onReport: () -> Unit, onMoreEmoji: () -> Unit, onForward: () -> Unit) {
     val store = LocalStore.current
     val context = LocalContext.current
     val mine = message.author.id == store.me?.id
@@ -498,7 +501,8 @@ private fun MessageSheet(message: ChatMessage, serverId: String?, onDismiss: () 
                 Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { close(onMoreEmoji) }, Alignment.Center) { Icon(Icons.Rounded.Add, "Mais emojis") }
             }
             if (!punished) Item("Responder", icon = Icons.AutoMirrored.Rounded.Reply) { close(onReply) }
-            if (message.content.isNotEmpty()) Item("Copiar texto", icon = Icons.Rounded.ContentCopy) { close { copy(context, mentionText(message.content, message.mentions)) } }
+            Item("Encaminhar", "Para um canal ou conversa direta", Icons.AutoMirrored.Rounded.Forward) { close(onForward) }
+            if (message.content.isNotEmpty()) Item("Copiar texto", icon = Icons.Rounded.ContentCopy) { close { copy(context, message.copyableText()) } }
             if (mine && !punished && message.content.isNotEmpty()) Item("Editar mensagem", icon = Icons.Rounded.Edit) { close(onEdit) }
             if (serverId == null || store.can(serverId, Permission.PIN_MESSAGES)) Item(if (message.pinnedAt == null) "Fixar mensagem" else "Desafixar mensagem", icon = Icons.Rounded.PushPin) { close { store.pin(message) } }
             if (mine || (serverId != null && store.can(serverId, Permission.MANAGE_MESSAGES))) Item("Excluir mensagem", icon = Icons.Rounded.Delete, danger = true) { close(onDelete) }
@@ -598,7 +602,8 @@ fun PinsScreen(channelId: String) {
                             Text(message.author.name, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(shortDate(message.createdAt), Modifier.padding(end = 8.dp), noxxie.subtle, style = MaterialTheme.typography.labelSmall)
                         }
-                        Text(messageText(message.content.ifEmpty { "Anexo" }, message.mentions, store.me?.id), Modifier.padding(end = 8.dp), maxLines = 6, overflow = TextOverflow.Ellipsis)
+                        message.forwarded?.let { ForwardedCard(it) }
+                        if (message.forwarded == null || message.ownContent.isNotEmpty()) Text(messageText(message.ownContent.ifEmpty { "Anexo" }, message.mentions, store.me?.id), Modifier.padding(end = 8.dp), maxLines = 6, overflow = TextOverflow.Ellipsis)
                         if (canPin) TextButton({ store.pin(message.copy(pinnedAt = message.pinnedAt ?: message.createdAt)); pins = all - message }, Modifier.align(Alignment.End)) { Text("Desafixar") }
                     }
                 }
