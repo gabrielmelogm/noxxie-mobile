@@ -21,6 +21,7 @@ struct ChatView: View {
     @State private var pendingAction: (MessageAction, String)?
     @State private var person: User?
     @State private var report: ReportTarget?
+    @State private var forwarding: Message?
     /// Mensagens de quem foi bloqueado que a pessoa pediu para ver.
     @State private var revealed: Set<String> = []
     /// A folha da pessoa fecha antes de abrir a da denúncia.
@@ -178,6 +179,7 @@ struct ChatView: View {
             }
         }
         .sheet(item: $report) { ReportSheet(target: $0) }
+        .sheet(item: $forwarding) { ForwardSheet(message: $0, channel: chat.channel) }
         .modifier(AttachmentFlow(isPresented: $showingAttachments, tray: chat.tray))
     }
 
@@ -248,10 +250,12 @@ struct ChatView: View {
         case .reply:
             chat.replyingTo = message
             composerFocused = true
+        case .forward:
+            forwarding = message
         case .copy:
-            UIPasteboard.general.string = message.displayContent
+            UIPasteboard.general.string = message.copyableText
         case .edit:
-            editText = message.content
+            editText = message.ownContent
             editing = message
         case .delete:
             confirmDelete = message
@@ -436,12 +440,14 @@ struct MessageRow: View {
                         }
                     }
                 }
-                if !message.content.isEmpty {
-                    (Text(Linkify.attributed(message.displayContent))
+                if !message.ownContent.isEmpty {
+                    (Text(Linkify.attributed(message.displayOwnContent))
                          + Text(message.editedAt != nil ? "  " + settingsString("(editada)", locale: locale) : "")
                             .font(.caption2).foregroundColor(Theme.muted))
                 }
-                if let attachments = message.attachments, !attachments.isEmpty {
+                if let forwarded = message.forwarded {
+                    ForwardedCard(forwarded: forwarded, currentChannel: chat.channel.id)
+                } else if let attachments = message.attachments, !attachments.isEmpty {
                     MessageAttachments(attachments: attachments)
                 }
                 if let preview = message.linkPreview {

@@ -176,6 +176,8 @@ public struct Message: Codable, Hashable, Identifiable, Sendable {
     public var kind: String?
     /// Prévia do primeiro link. Muda por `message.updated` quando fica pronta.
     public var linkPreview: LinkPreview?
+    /// A mensagem que esta encaminha. `content` e `attachments` só repetem o texto para apps antigos.
+    public var forwarded: ForwardedMessage?
 
     /// Ordem numérica do id (ids são crescentes).
     public var sequence: Int64 { Int64(id) ?? 0 }

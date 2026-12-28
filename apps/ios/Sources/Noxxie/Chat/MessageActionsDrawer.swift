@@ -4,6 +4,7 @@ import SwiftUI
 enum MessageAction {
     case react(String)
     case reply
+    case forward
     case copy
     case edit
     case delete
@@ -42,6 +43,8 @@ struct MessageActionsDrawer: View {
                             actionRow("Responder", icon: "arrowshape.turn.up.left", action: .reply)
                                 .background(Theme.raised, in: .rect(cornerRadius: 14))
                         }
+                        actionRow("Encaminhar", icon: "arrowshape.turn.up.right", action: .forward, detail: "Para um canal ou conversa direta")
+                            .background(Theme.raised, in: .rect(cornerRadius: 14))
                         if !message.content.isEmpty || canManage || canReport {
                             otherActions
                         }
@@ -139,12 +142,15 @@ struct MessageActionsDrawer: View {
         .background(Theme.raised, in: .rect(cornerRadius: 14))
     }
 
-    private func actionRow(_ title: String, icon: String, action: MessageAction, role: ButtonRole? = nil) -> some View {
+    private func actionRow(_ title: String, icon: String, action: MessageAction, role: ButtonRole? = nil, detail: String? = nil) -> some View {
         Button(role: role) { onAction(action) } label: {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .frame(width: 22)
-                SettingsText(title)
+                VStack(alignment: .leading, spacing: 2) {
+                    SettingsText(title)
+                    if let detail { SettingsText(detail).font(.caption).foregroundStyle(Theme.muted) }
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14)

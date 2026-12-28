@@ -9,6 +9,8 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
 - Lista de servidores, canais de texto e não lidas
 - Chat em tempo real: histórico paginado, envio otimista, responder, reagir, editar, apagar,
   menções, links, imagens e anexos, indicador de digitação
+- Encaminhar uma mensagem (segurar nela) para até 5 canais ou conversas, com comentário; a origem
+  aparece no cartão e abre o canal, sem revelar canais privados a quem não tem acesso
 - Envio de fotos, vídeos e documentos pelo **+**: recentes, galeria inteira, câmera e arquivos, até
   10 por mensagem e 15 MB cada, com legenda, progresso e reenvio que não sobe de novo o que já
   subiu. HEIC vira JPEG e MOV vira MP4 (H.264), porque a API não reconhece os originais como mídia,

@@ -200,7 +200,7 @@ final class ChatModel {
 
     func edit(_ message: Message, to text: String) {
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !content.isEmpty, content != message.content, let app else { return }
+        guard !content.isEmpty || message.forwarded != nil, content != message.ownContent, let app else { return }
         let channelId = channel.id
         Task {
             if let updated = await app.attempt({ try await app.api.editMessage(channelId: channelId, messageId: message.id, content: content) }) {
