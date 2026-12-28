@@ -136,7 +136,13 @@ fun ServerScreen(id: String) {
     LaunchedEffect(server == null && store.servers != null) { if (server == null && store.servers != null) nav.popBackStack(ServerHome(id), true) }
     if (server == null) return Loading()
     val channels = store.channels[id]
+    val layout = store.categories.layout(id)
     val manage = store.can(id, Permission.MANAGE_CHANNELS)
+    fun hold(channel: Channel) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); muting = channel }
+    val channelRow: @Composable (Channel) -> Unit = { channel ->
+        if (channel.type == ChannelType.VOICE) VoiceRoom(channel, { hold(channel) }) { if (store.call.room?.id == channel.id) nav.navigate(CallRoute) else join(channel) }
+        else TextChannel(channel) { hold(channel) }
+    }
 
     Scaffold(
         topBar = {
@@ -150,6 +156,8 @@ fun ServerScreen(id: String) {
                         option("Pessoas", Icons.Rounded.Group, Members(id))
                         if (manage) option("Criar canal de texto", Icons.Rounded.Add, NewChannelRoute(id))
                         if (manage) option("Criar sala de voz", Icons.AutoMirrored.Rounded.VolumeUp, NewChannelRoute(id, true))
+                        if (manage) option("Criar categoria", Icons.Rounded.CreateNewFolder, CategoryRoute(id))
+                        if (manage && layout.rows.isNotEmpty()) option("Editar ordem e categorias", Icons.Rounded.SwapVert, ChannelOrderRoute(id))
                         if (Permission.entries.any { it in SETTINGS_PERMISSIONS && store.can(id, it) }) option("Configurações", Icons.Rounded.Settings, ServerSettings(id))
                         option("Sair do servidor", Icons.AutoMirrored.Rounded.Logout, LeaveServer(id))
                     }
@@ -176,38 +184,44 @@ fun ServerScreen(id: String) {
                 }
             }
             if (channels == null) item { Loading() }
-            val text = channels.orEmpty().filter { it.type == ChannelType.TEXT }
-            val rooms = channels.orEmpty().filter { it.type == ChannelType.VOICE }
-            if (channels != null && channels.isEmpty()) item { EmptyNote("Nenhum canal por aqui ainda.") }
-            if (text.isNotEmpty()) item { GroupHeader("Conversas") }
-            items(text, { it.id }) { channel ->
-                val raw = store.unread[channel.id]?.unread ?: 0
-                val muted = channel.mute != null
-                val unread = if (muted) 0 else raw
-                val bold = raw > 0
-                val color = if (bold) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                Row(
-                    Modifier.fillMaxWidth().combinedClickable(
-                        onLongClickLabel = "Opções do canal", onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); muting = channel },
-                    ) { nav.navigate(Chat(channel.id)) }.heightIn(min = 56.dp).padding(start = 16.dp, end = 24.dp),
-                    Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
-                ) {
-                    Icon(if (channel.private) Icons.Rounded.Lock else Icons.AutoMirrored.Rounded.Chat, if (channel.private) "Canal privado" else null, Modifier.size(22.dp), if (bold) MaterialTheme.colorScheme.onSurface else noxxie.subtle)
-                    Text(channel.name, Modifier.weight(1f), color, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (muted) {
-                        Icon(Icons.Rounded.NotificationsOff, "Silenciado", Modifier.size(18.dp), noxxie.subtle)
-                        if (raw > 0) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape).semantics { contentDescription = "Novas mensagens" })
-                    }
-                    Badge(unread)
-                }
-            }
-            if (rooms.isNotEmpty()) item { GroupHeader("Salas de voz") }
-            items(rooms, { it.id }) { room ->
-                VoiceRoom(room, { haptics.performHapticFeedback(HapticFeedbackType.LongPress); muting = room }) { if (store.call.room?.id == room.id) nav.navigate(CallRoute) else join(room) }
+            if (layout.categories.isNotEmpty()) categoryGroups(layout, manage, store.categories, channelRow)
+            else {
+                val text = channels.orEmpty().filter { it.type == ChannelType.TEXT }
+                val rooms = channels.orEmpty().filter { it.type == ChannelType.VOICE }
+                if (channels != null && channels.isEmpty()) item { EmptyNote("Nenhum canal por aqui ainda.") }
+                if (text.isNotEmpty()) item { GroupHeader("Conversas") }
+                items(text, { it.id }) { channelRow(it) }
+                if (rooms.isNotEmpty()) item { GroupHeader("Salas de voz") }
+                items(rooms, { it.id }) { channelRow(it) }
             }
         }
     }
     muting?.let { ChannelSheet(it, manage) { muting = null } }
+}
+
+@Composable
+private fun TextChannel(channel: Channel, onHold: () -> Unit) {
+    val store = LocalStore.current
+    val nav = LocalNav.current
+    val raw = store.unread[channel.id]?.unread ?: 0
+    val muted = channel.mute != null
+    val unread = if (muted) 0 else raw
+    val bold = raw > 0
+    val color = if (bold) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(
+            onLongClickLabel = "Opções do canal", onLongClick = onHold,
+        ) { nav.navigate(Chat(channel.id)) }.heightIn(min = 56.dp).padding(start = 16.dp, end = 24.dp),
+        Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+    ) {
+        Icon(if (channel.private) Icons.Rounded.Lock else Icons.AutoMirrored.Rounded.Chat, if (channel.private) "Canal privado" else null, Modifier.size(22.dp), if (bold) MaterialTheme.colorScheme.onSurface else noxxie.subtle)
+        Text(channel.name, Modifier.weight(1f), color, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (muted) {
+            Icon(Icons.Rounded.NotificationsOff, "Silenciado", Modifier.size(18.dp), noxxie.subtle)
+            if (raw > 0) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape).semantics { contentDescription = "Novas mensagens" })
+        }
+        Badge(unread)
+    }
 }
 
 /** Sala de voz: quem está dentro e o botão de entrar. Com gente, ganha o contorno de quem fala. */
@@ -561,6 +575,9 @@ fun NewChannelScreen(serverId: String, startVoice: Boolean) {
     var private by rememberSaveable { mutableStateOf(false) }
     val roles = remember { mutableStateListOf<String>() }
     val people = remember { mutableStateListOf<String>() }
+    val categories = store.categories.of(serverId)
+    var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    val category = categories.firstOrNull { it.id == categoryId }
     Screen("Criar canal", store.server(serverId)?.name) {
         Scrolling {
             Segments(listOf(false to "Texto", true to "Voz"), voice) { voice = it }
@@ -569,10 +586,14 @@ fun NewChannelScreen(serverId: String, startVoice: Boolean) {
                 leadingIcon = { Icon(if (voice) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.Tag, null) },
                 supportingText = { Text("Letras, números, hífens e sublinhados.") },
             )
-            AccessFields(serverId, private, { private = it }, roles, people)
-            BrandButton(if (private) "Criar canal privado" else "Criar canal", Modifier.fillMaxWidth(), name.isNotBlank(), task.busy) {
+            if (categories.isNotEmpty()) Dropdown("Categoria", listOf<Pair<String?, String>>(null to "Sem categoria") + categories.map { it.id to it.name }, category?.id) { categoryId = it }
+            if (category?.private == true) Text("Categoria privada: o canal segue o acesso de ${category.name}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else AccessFields(serverId, private, { private = it }, roles, people)
+            BrandButton(if (private || category?.private == true) "Criar canal privado" else "Criar canal", Modifier.fillMaxWidth(), name.isNotBlank(), task.busy) {
                 task {
-                    store.api.createChannel(serverId, NewChannel(name.trim(), if (voice) ChannelType.VOICE else ChannelType.TEXT, private, if (private) roles.toList() else emptyList(), if (private) people.toList() else emptyList()))
+                    // Numa categoria privada, quem vê é decidido por ela.
+                    val own = private && category?.private != true
+                    store.api.createChannel(serverId, NewChannel(name.trim(), if (voice) ChannelType.VOICE else ChannelType.TEXT, own, if (own) roles.toList() else emptyList(), if (own) people.toList() else emptyList(), category?.id))
                     store.loadServer(serverId)
                     nav.popBackStack()
                 }
@@ -582,11 +603,11 @@ fun NewChannelScreen(serverId: String, startVoice: Boolean) {
 }
 
 @Composable
-private fun AccessFields(serverId: String, private: Boolean, onPrivate: (Boolean) -> Unit, roles: MutableList<String>, people: MutableList<String>) {
+fun AccessFields(serverId: String, private: Boolean, onPrivate: (Boolean) -> Unit, roles: MutableList<String>, people: MutableList<String>, category: Boolean = false) {
     val store = LocalStore.current
     Group("Quem pode ver") {
-        Choice("Público", "Todo mundo no servidor vê e entra.", !private, { Icon(Icons.Rounded.Public, null) }) { onPrivate(false) }
-        Choice("Privado", "Só os cargos e as pessoas que você escolher.", private, { Icon(Icons.Rounded.Lock, null) }) { onPrivate(true) }
+        Choice(if (category) "Pública" else "Público", if (category) "Todo mundo no servidor vê a categoria e os canais dela." else "Todo mundo no servidor vê e entra.", !private, { Icon(Icons.Rounded.Public, null) }) { onPrivate(false) }
+        Choice(if (category) "Privada" else "Privado", if (category) "Só os cargos e as pessoas que você escolher. Os canais dela seguem esse acesso." else "Só os cargos e as pessoas que você escolher.", private, { Icon(Icons.Rounded.Lock, null) }) { onPrivate(true) }
     }
     if (!private) return
     fun toggle(list: MutableList<String>, id: String, on: Boolean) { if (on) list += id else list -= id }

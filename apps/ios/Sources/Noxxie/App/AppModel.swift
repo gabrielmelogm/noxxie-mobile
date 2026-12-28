@@ -18,6 +18,9 @@ final class AppModel {
     var me: User?
     var servers: [Server] = []
     var channels: [String: [Channel]] = [:]
+    /// Categorias de cada servidor, em ordem (veja `AppModel+Categories.swift`).
+    var categories: [String: [ChannelCategory]] = [:]
+    @ObservationIgnored var channelMoves = ChannelMoves()
     var conversations: [Conversation] = []
     var friends = FriendList()
     /// Quem a pessoa bloqueou.
@@ -165,6 +168,8 @@ final class AppModel {
         provider = nil
         servers = []
         channels = [:]
+        categories = [:]
+        channelMoves = ChannelMoves()
         conversations = []
         friends = FriendList()
         blocked = []
@@ -318,9 +323,7 @@ final class AppModel {
     }
 
     func loadChannels(serverId: String) async {
-        if let value = await attempt({ try await self.api.channels(serverId: serverId) }) {
-            channels[serverId] = value
-        }
+        await loadChannelLayout(serverId: serverId)
     }
 
     /// Mostra o servidor na aba de servidores; sem a lista ainda, espera o `reload`.
@@ -529,21 +532,27 @@ final class AppModel {
         case .planUpdated:
             Task { await reloadMe() }
 
-        case .channelCreated(let channel), .channelUpdated(let channel):
+        case .channelCreated(var channel), .channelUpdated(var channel):
             guard let serverId = channel.serverId else { break }
             var list = channels[serverId] ?? []
-            if let index = list.firstIndex(where: { $0.id == channel.id }) { list[index] = channel } else { list.append(channel) }
+            if let index = list.firstIndex(where: { $0.id == channel.id }) {
+                channel.categoryId = channel.categoryId ?? list[index].categoryId
+                list[index] = channel
+            } else { list.append(channel) }
             channels[serverId] = list
         case let .channelDeleted(serverId, channelId):
             if let serverId { channels[serverId]?.removeAll { $0.id == channelId } }
             chats[channelId] = nil
-        case .channelsChanged(let serverId):
+        case .categoryCollapsed(let serverId, let categoryId, let collapsed):
+            showCollapsed(serverId: serverId, categoryId: categoryId, collapsed)
+        case .channelsChanged(let serverId), .categoriesChanged(let serverId):
             Task { await loadChannels(serverId: serverId) }
         case .serverUpdated(let server):
             if let index = servers.firstIndex(where: { $0.id == server.id }) { servers[index] = server }
         case .serverGone(let serverId):
             servers.removeAll { $0.id == serverId }
             channels[serverId] = nil
+            categories[serverId] = nil
         }
     }
 

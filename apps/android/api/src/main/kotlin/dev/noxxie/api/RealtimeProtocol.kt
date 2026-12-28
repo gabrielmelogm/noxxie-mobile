@@ -35,6 +35,11 @@ sealed interface RealtimeEvent {
     data class ChannelDeleted(val serverId: String, val channelId: String) : RealtimeEvent
     /** O acesso a canais privados mudou: recarregue a lista. */
     @Serializable @SerialName("channels.changed") data class ChannelsChanged(val serverId: String) : RealtimeEvent
+    /** As categorias ou a ordem dos canais mudaram: recarregue as duas listas. */
+    @Serializable @SerialName("categories.changed") data class CategoriesChanged(val serverId: String) : RealtimeEvent
+    /** A pessoa recolheu ou abriu uma categoria, talvez em outro aparelho. */
+    @Serializable @SerialName("category.collapsed")
+    data class CategoryCollapsed(val serverId: String, val categoryId: String, val collapsed: Boolean) : RealtimeEvent
     @Serializable @SerialName("channel.mute")
     data class ChannelMuted(val serverId: String, val channelId: String, val mute: ChannelMute? = null) : RealtimeEvent
     @Serializable @SerialName("member.joined")

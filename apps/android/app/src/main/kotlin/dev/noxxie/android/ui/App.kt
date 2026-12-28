@@ -240,6 +240,8 @@ private fun Screens() = NavHost(
     composable<ManageServers> { ManageServersScreen() }
     composable<InvitePeople> { InvitePeopleScreen(it.toRoute<InvitePeople>().server) }
     composable<LeaveServer> { LeaveServerScreen(it.toRoute<LeaveServer>().server) }
+    composable<ChannelOrderRoute> { ChannelOrderScreen(it.toRoute<ChannelOrderRoute>().server) }
+    composable<CategoryRoute> { it.toRoute<CategoryRoute>().run { CategoryScreen(server, category) } }
     composable<NewChannelRoute> { it.toRoute<NewChannelRoute>().run { NewChannelScreen(server, voice) } }
     composable<ChannelSettings> { ChannelSettingsScreen(it.toRoute<ChannelSettings>().channel) }
     composable<Chat> { it.toRoute<Chat>().run { ChatScreen(channel, message) } }
