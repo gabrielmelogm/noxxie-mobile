@@ -34,8 +34,21 @@ import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 
 enum class Delivery { SENT, SENDING, FAILED }
-data class ChatItem(val message: ChatMessage, val delivery: Delivery = Delivery.SENT, val draft: NewMessage? = null)
-data class ChatLog(val items: List<ChatItem> = emptyList(), val hasMore: Boolean = false, val loaded: Boolean = false)
+data class ChatItem(val message: ChatMessage, val delivery: Delivery = Delivery.SENT, val draft: NewMessage? = null, /** O que o filtro do servidor recusou. */ val refused: FilterMatch? = null)
+data class ChatLog(val items: List<ChatItem> = emptyList(), val hasMore: Boolean = false, val loaded: Boolean = false,
+    /** Há mensagens mais novas por carregar, abaixo das que estão na lista. */
+    val hasNewer: Boolean = false,
+    /** Chegaram enquanto a lista não ia até o final: entram quando ela chegar lá. */
+    val late: List<ChatMessage> = emptyList(),
+    /** As não lidas até onde a conversa guia, e onde fica a linha "Novas mensagens". */
+    val batch: UnreadBatch? = null,
+    /** Última chegada já contada como não lida. */
+    val counted: Long = 0,
+    /** Para onde a tela vai depois de carregar ou de um toque. */
+    val landing: Landing? = null,
+    /** Muda quando a tela deve acompanhar o final: a pessoa estava nele, ou enviou algo. */
+    val follow: Int = 0,
+)
 data class Ring(
     val caller: User, val serverId: String, val serverName: String, val channelId: String, val channelName: String,
     /** Só nas chamadas que chegaram por notificação. */
@@ -83,7 +96,9 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     val unread = mutableStateMapOf<String, ReadState>()
     val typing = mutableStateMapOf<String, User>()
     val activities = mutableStateMapOf<String, Activity>()
+    val categories = Categories(this)
     val call = Call(context, this, scope)
+    val moderation = Moderation(this, scope)
     /** O app está na tela. */
     var foreground by mutableStateOf(false)
     private val typingJobs = mutableMapOf<String, Job>()
@@ -91,6 +106,10 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     /** Canal na tela: suas mensagens chegam já lidas e sem som. */
     var openChannel: String? = null
         set(value) { field = value; value?.let { Push.read(context, it) } }
+    /** A conversa na tela está no final. Quem diz é a tela. */
+    var atEnd = false
+    /** Cargas do histórico por conversa (veja `ChatHistory.kt`). */
+    val chatLoads = mutableMapOf<String, Int>()
     private var watched: String? = null
 
     /** Avisos curtos para a barra inferior (erros e confirmações). */
@@ -117,9 +136,12 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     private fun reset() {
         call.end()
+        moderation.reset()
         me = null; servers = null; dms = null; friends = null; blocked = emptyList(); ring = null; online = false
         listOf(channels, members, roles, voice, chats, unread, typing, activities).forEach { it.clear() }
-        watched = null; openChannel = null; pushedRing = null; pushed = false
+        categories.clear()
+        readReports.values.forEach { it.cancel() }; readReports.clear(); chatLoads.clear()
+        watched = null; openChannel = null; atEnd = false; pushedRing = null; pushed = false
         Push.clear(context)
         api = client(prefs.currentUrl)
         realtime = Realtime(api)
@@ -260,7 +282,8 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             async { loadDms() },
             async { friends = api.friends() },
             async { refreshBlocks() },
-            async { api.reads().let { all -> unread.clear(); all.forEach { unread[it.channelId] = it } } },
+            async { moderation.loadOwn() },
+            async { api.reads().let { all -> val local = unread.toMap(); unread.clear(); all.forEach { unread[it.channelId] = it.over(local[it.channelId]) } } },
             async { activities.clear(); activities.putAll(api.activities()) },
         ).awaitAll()
         Unit
@@ -293,35 +316,18 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     suspend fun loadServer(id: String) = coroutineScope {
         listOf(
-            async { channels[id] = api.channels(id) },
+            async { categories.load(id) },
             async { members[id] = api.members(id) },
             async { roles[id] = api.roles(id) },
         ).awaitAll()
         Unit
     }
 
-    suspend fun loadChat(channelId: String) {
-        val page = api.messages(channelId)
-        val old = chats[channelId] ?: ChatLog()
-        val fresh = page.messages.map { it.id }.toSet()
-        val oldest = page.messages.firstOrNull()?.id?.toLongOrNull() ?: 0
-        // Sem buraco entre o que já estava na tela e a página nova, o histórico antigo continua.
-        val joined = old.items.any { it.message.id in fresh }
-        val before = if (joined) old.items.filter { it.delivery == Delivery.SENT && it.message.id.toLong() < oldest } else emptyList()
-        val sent = page.messages.map { it.clientId }.toSet()
-        val waiting = old.items.filter { it.delivery != Delivery.SENT && it.message.clientId !in sent }
-        chats[channelId] = ChatLog(
-            before + page.messages.map { ChatItem(it) } + waiting,
-            if (before.isEmpty()) page.hasMore else old.hasMore, true,
-        )
-        markRead(channelId)
-    }
-
     suspend fun loadOlder(channelId: String) {
         val log = chats[channelId]?.takeIf { it.hasMore } ?: return
         val first = log.items.firstOrNull { it.delivery == Delivery.SENT } ?: return
         val page = api.messages(channelId, before = first.message.id)
-        val now = chats[channelId] ?: return
+        val now = chats[channelId]?.takeIf { log -> log.items.any { it.message.id == first.message.id } } ?: return
         val known = now.items.map { it.message.id }.toSet()
         chats[channelId] = now.copy(
             items = page.messages.filter { it.id !in known }.map { ChatItem(it) } + now.items, hasMore = page.hasMore,
@@ -332,11 +338,12 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     private suspend fun receive(event: RealtimeEvent) {
         call.receive(event)
+        moderation.receive(event)
         when (event) {
             is RealtimeEvent.Ready -> {
                 if (status != PresenceStatus.ONLINE) realtime.send(RealtimeCommand.SetPresence(status))
                 act { loadAccount() }
-                openChannel?.let { act { loadChat(it) } }
+                openChannel?.let { act { catchUp(it) } }
             }
             is RealtimeEvent.ServerSnapshot -> {
                 voice.clear(); voice.putAll(event.channels)
@@ -354,7 +361,9 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
                 typingJobs[event.channelId] = scope.launch { delay(5_000); typing.remove(event.channelId) }
             }
             is RealtimeEvent.ReadUpdated -> unread[event.channelId]?.let {
-                unread[event.channelId] = it.copy(lastReadId = event.lastReadId, unread = 0)
+                val read = it.synced(event.lastReadId, event.unread)
+                unread[event.channelId] = read
+                if (read.unread == 0) allSeen(event.channelId)
             }
             is RealtimeEvent.DmCreated -> act { loadDms() }
             is RealtimeEvent.FriendsChanged -> act { refreshFriends() }
@@ -395,12 +404,14 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
                 channels[id] = channels[id].orEmpty().filter { it.id != event.channel.id } + event.channel
             }
             is RealtimeEvent.ChannelUpdated -> event.channel.serverId?.let { id ->
-                channels[id] = channels[id].orEmpty().map { if (it.id == event.channel.id) event.channel.copy(mute = it.mute) else it }
+                channels[id] = channels[id].orEmpty().map { if (it.id == event.channel.id) event.channel.copy(mute = it.mute, categoryId = event.channel.categoryId ?: it.categoryId) else it }
             }
             is RealtimeEvent.ChannelDeleted ->
                 channels[event.serverId] = channels[event.serverId].orEmpty().filter { it.id != event.channelId }
             is RealtimeEvent.ChannelMuted -> setMute(event.serverId, event.channelId, event.mute)
-            is RealtimeEvent.ChannelsChanged -> act { channels[event.serverId] = api.channels(event.serverId) }
+            is RealtimeEvent.ChannelsChanged -> act { categories.load(event.serverId) }
+            is RealtimeEvent.CategoriesChanged -> act { categories.load(event.serverId) }
+            is RealtimeEvent.CategoryCollapsed -> categories.show(event.serverId, event.categoryId, event.collapsed)
             is RealtimeEvent.MemberJoined -> putMember(event.serverId, event.member)
             is RealtimeEvent.MemberUpdated -> putMember(event.serverId, event.member)
             is RealtimeEvent.MemberLeft ->
@@ -427,18 +438,15 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     private fun arrived(event: RealtimeEvent.MessageCreated) {
         val message = event.message
         typing.remove(message.channelId)
-        chats[message.channelId]?.let { log ->
-            if (log.items.none { it.message.id == message.id }) {
-                chats[message.channelId] = log.copy(
-                    items = log.items.filter { it.message.clientId != message.clientId } + ChatItem(message),
-                )
-            }
-        }
+        val seen = following(message.channelId)
+        append(message)
         if (event.serverId == null) act { loadDms() }
         if (message.author.id == me?.id) return
-        if (message.channelId == openChannel) return markRead(message.channelId)
+        if (seen) return
         val read = unread[message.channelId] ?: ReadState(message.channelId, event.serverId, "0", 0)
-        unread[message.channelId] = read.copy(unread = minOf(read.unread + 1, 100))
+        unread[message.channelId] = read.received(message.id)
+        // Com a conversa aberta, quem lê mais acima vê a guia; não toca.
+        if (message.channelId == openChannel) return
         val muted = channels[event.serverId]?.firstOrNull { it.id == message.channelId }?.mute != null
         if (prefs.messageSounds && !muted && !isBlocked(message.author.id) && status != PresenceStatus.DND) playSound()
     }
@@ -456,7 +464,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     private fun dropMessage(channelId: String, messageId: String) {
         val log = chats[channelId] ?: return
-        chats[channelId] = log.copy(items = log.items.filter { it.message.id != messageId })
+        chats[channelId] = log.copy(items = log.items.filter { it.message.id != messageId }, late = log.late.filter { it.id != messageId })
     }
 
     private fun putMember(serverId: String, member: ServerMember) {
@@ -502,14 +510,21 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     fun typing(channelId: String) { realtime.send(RealtimeCommand.Typing(channelId)) }
 
-    fun markRead(channelId: String) {
-        if (channelId != openChannel) return
-        val last = chats[channelId]?.items?.lastOrNull { it.delivery == Delivery.SENT }?.message ?: return
-        val state = unread[channelId]
-        if (state != null && state.unread == 0 && (state.lastReadId.toLongOrNull() ?: 0) >= last.id.toLong()) return
-        unread[channelId] = (state ?: ReadState(channelId, null, "0", 0)).copy(lastReadId = last.id, unread = 0)
-        // Falhar aqui não atrapalha ninguém: a próxima leitura corrige.
-        scope.launch { runCatching { api.markRead(channelId, last.id) } }
+    private val readReports = mutableMapOf<String, Job>()
+
+    /** Avisa a API até onde a pessoa leu: rolar avança muitas vezes, e só a última posição vai. */
+    fun reportRead(channelId: String) {
+        if (readReports[channelId]?.isActive == true) return
+        val current = api
+        readReports[channelId] = scope.launch {
+            delay(500)
+            readReports.remove(channelId)
+            val sent = unread[channelId]?.takeIf { api === current } ?: return@launch
+            // Falhar aqui não atrapalha ninguém: a próxima leitura corrige.
+            val left = runCatching { current.markRead(channelId, sent.lastReadId) }.getOrNull()?.unread ?: return@launch
+            // A conta da API vale se nada mudou enquanto isso.
+            if (unread[channelId] == sent) unread[channelId] = sent.copy(unread = left)
+        }
     }
 
     fun send(channelId: String, text: String, gif: GifChoice? = null, files: List<CloudFile> = emptyList(), replyTo: ChatMessage? = null, linkPreview: Boolean = true) {
@@ -523,7 +538,9 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
                 listOfNotNull(gif?.let { Attachment(it.slug, it.title, it.url, 0, "image/gif", it.width, it.height, provider = "klipy") }),
         )
         val log = chats[channelId] ?: ChatLog(loaded = true)
-        chats[channelId] = log.copy(items = log.items + ChatItem(local, Delivery.SENDING, draft))
+        // A própria mensagem leva ao final.
+        chats[channelId] = log.copy(items = log.items + ChatItem(local, Delivery.SENDING, draft), follow = if (log.hasNewer) log.follow else log.follow + 1)
+        if (log.hasNewer) act { goToEnd(channelId) }
         deliver(channelId, draft)
     }
 
@@ -533,17 +550,22 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             val log = chats[channelId] ?: return
             chats[channelId] = log.copy(items = log.items.map { if (it.message.clientId == draft.clientId) change(it) else it })
         }
-        mark { it.copy(delivery = Delivery.SENDING) }
+        mark { it.copy(delivery = Delivery.SENDING, refused = null) }
         scope.launch {
             try {
                 val sent = api.sendMessage(channelId, draft)
-                mark { ChatItem(sent.copy(linkPreview = sent.linkPreview?.keepingFinished(it.message.linkPreview))) }
-                markRead(channelId)
+                if (!keepSent(sent)) mark { ChatItem(sent.copy(linkPreview = sent.linkPreview?.keepingFinished(it.message.linkPreview))) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                mark { it.copy(delivery = Delivery.FAILED) }
-                notify(describe(error))
+                val refusal = (error as? ApiException)?.refusal
+                val match = (refusal as? Refusal.Filter)?.match
+                mark { it.copy(delivery = Delivery.FAILED, refused = match) }
+                // O texto volta para o campo, com o motivo; se não couber, a mensagem fica na lista com ele.
+                if (match != null) chats[channelId]?.items?.firstOrNull { it.message.clientId == draft.clientId }
+                    ?.let { moderation.refused = RefusedText(it.message, match, false, draft.linkPreview) }
+                else notify(describe(error))
+                if (refusal is Refusal.TimedOut) moderation.timedOut()
             }
         }
     }
@@ -566,9 +588,17 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     }
 
     fun editMessage(message: ChatMessage, text: String) = act {
-        val updated = api.editMessage(message.channelId, message.id, text)
-        edit(message.channelId, message.id) { updated }
+        try {
+            val updated = api.editMessage(message.channelId, message.id, text)
+            edit(message.channelId, message.id) { updated }
+        } catch (error: ApiException) {
+            val refusal = error.refusal as? Refusal.Filter ?: throw error
+            moderation.refused = RefusedText(message.copy(content = text), refusal.match, true)
+        }
     }
+
+    /** Tira da lista a mensagem recusada que voltou para o campo. */
+    fun takeBack(message: ChatMessage) = dropMessage(message.channelId, message.id)
 
     fun mute(channel: Channel, duration: MuteDuration?) = act {
         val server = channel.serverId ?: return@act

@@ -44,8 +44,9 @@ object Demo {
         Channel("v1", "s1", "Sala de reunião", ChannelType.VOICE), Channel("v2", "s1", "Foco", ChannelType.VOICE),
         Channel("v3", "s1", "Bate-papo", ChannelType.VOICE),
     )
+    private var categories = emptyList<ChannelCategory>()
     private val roles = listOf(
-        Role("r1", "Coordenação", 0xD4F542, 3, 2047), Role("r2", "Design", 0x5DD38E, 2, 136),
+        Role("r1", "Coordenação", 0xD4F542, 3, 4095), Role("r2", "Design", 0x5DD38E, 2, 136),
         Role("r3", "Código", 0xF0B232, 1, 8), Role("s1", "@everyone", null, 0, 8, true),
     )
     private val members = listOf(
@@ -56,6 +57,11 @@ object Demo {
         ServerMember(diego, false, listOf("r3"), PresenceStatus.DND, ago(290_000)),
         ServerMember(elisa, false, emptyList(), PresenceStatus.ONLINE, ago(200_000)),
         ServerMember(felipe, false, emptyList(), PresenceStatus.OFFLINE, ago(100_000)),
+    )
+    private var filter = ServerFilter(true, listOf("otário", "spoiler"), listOf("site-falso.com"), listOf("r1"), emptyList())
+    private var timeouts = ServerTimeouts(
+        listOf(ServerTimeout("t1", felipe, ana, "Insistiu em propaganda no geral", 86_400, ago(300), ago(300 - 1440))),
+        listOf(ServerTimeout("t0", diego, levi, "Spam", 3_600, ago(9000), ago(8940))),
     )
     private var nextId = 1000L
     private var blocked = emptyList<BlockedPerson>()
@@ -144,6 +150,7 @@ object Demo {
         val path = request.url.encodedPath.removePrefix("/api/").split('/')
         val input = request.body?.let { body -> runCatching { NoxxieJson.parseToJsonElement(Buffer().also(body::writeTo).readUtf8()) as JsonObject }.getOrNull() }
         fun field(name: String) = (input?.get(name) as? JsonPrimitive)?.contentOrNull ?: request.url.queryParameter(name)
+        if (request.method == "PUT" && path.last() == "filter" && input != null) filter = NoxxieJson.decodeFromJsonElement(ServerFilter.serializer(), input)
         val files = (input?.get("files") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
         val forward = input?.takeIf { path.last() == "forward" }?.let { NoxxieJson.decodeFromJsonElement(ForwardRequest.serializer(), it) }
         val body = answer(request.method, path, ::field, request.url.queryParameter("q").orEmpty(), files, request.body?.contentLength() ?: 0, forward)
@@ -167,8 +174,23 @@ object Demo {
             "GET servers" -> json(servers)
             "POST servers" -> json(invite(server = servers[0]))
             "GET servers/*/channels" -> json(if (id == "s1") channels else listOf(Channel("x1", id, "geral", ChannelType.TEXT), Channel("x2", id, "Sala geral", ChannelType.VOICE)))
-            "POST servers/*/channels" -> Channel("n${nextId++}", id, field("name")!!, if (field("type") == "voice") ChannelType.VOICE else ChannelType.TEXT, private = field("private") == "true")
+            "POST servers/*/channels" -> Channel("n${nextId++}", id, field("name")!!, if (field("type") == "voice") ChannelType.VOICE else ChannelType.TEXT, private = field("private") == "true", categoryId = field("categoryId"))
                 .also { channels = channels + it }.let { json(it) }
+            "GET servers/*/categories" -> json(if (id == "s1") categories else emptyList())
+            "POST servers/*/categories" -> ChannelCategory("k${nextId++}", id, field("name")!!, field("private") == "true")
+                .also { categories = categories + it }.let { json(it) }
+            "PATCH categories/*" -> categories.first { it.id == id }.let { it.copy(name = field("name") ?: it.name) }
+                .also { now -> categories = categories.map { if (it.id == id) now else it } }.let { json(it) }
+            "GET categories/*/access" -> json(ChannelAccess(categories.first { it.id == id }.private, emptyList(), emptyList()))
+            "DELETE categories/*" -> {
+                channels = channels.filter { it.categoryId != id || field("channels") != "delete" }.map { if (it.categoryId == id) it.copy(categoryId = null) else it }
+                categories = categories.filter { it.id != id }; ""
+            }
+            "PUT categories/*/collapse", "DELETE categories/*/collapse" -> { categories = categories.map { if (it.id == id) it.copy(collapsed = method == "PUT") else it }; "" }
+            "POST servers/*/channels/move" -> {
+                val move = if (field("type") == "category") ChannelMove.OfCategory(field("id")!!, field("beforeId")) else ChannelMove.OfChannel(field("id")!!, field("categoryId"), field("beforeId"))
+                ChannelLayout(channels, categories).apply(move).let { channels = it.channels; categories = it.categories }; ""
+            }
             "PATCH channels/*" -> json(channels.first { it.id == id }.copy(name = field("name")!!))
             "GET channels/*/access" -> json(ChannelAccess(id == "c4", listOf("r2"), listOf("u2")))
             "PUT channels/*/access" -> json(ChannelAccess(field("private") == "true", emptyList(), emptyList()))
@@ -177,6 +199,23 @@ object Demo {
             "GET servers/*/roles" -> json(roles)
             "POST servers/*/roles" -> json(Role("r${nextId++}", "novo cargo", null, 1, 0))
             "PATCH servers/*/roles/*" -> json(roles.first { it.id == path[3] }.let { it.copy(name = field("name") ?: it.name, color = field("color")?.toInt() ?: it.color, permissions = field("permissions")?.toLong() ?: it.permissions) })
+            "GET servers/*/filter", "PUT servers/*/filter" -> json(filter)
+            "POST servers/*/filter/test" -> field("content").orEmpty().lowercase().let { text ->
+                """{"matches":${json(filter.words.filter { it in text }.map { FilterMatch(FilterKind.WORD, it) } + filter.links.filter { it in text }.map { FilterMatch(FilterKind.LINK, it) })}}"""
+            }
+            "GET me/timeouts" -> "[]"
+            "GET servers/*/timeouts" -> json(timeouts)
+            "PUT servers/*/timeouts/*" -> {
+                val seconds = field("durationSeconds")!!.toInt()
+                val given = ServerTimeout("t${nextId++}", everybody.first { it.id == path[3] }, levi, field("reason")!!, seconds, ago(0), Instant.now().plusSeconds(seconds.toLong()).toString())
+                timeouts = timeouts.copy(active = listOf(given) + timeouts.active)
+                json(OwnTimeout(id, "Estúdio Norte", given.reason, given.createdAt, given.expiresAt))
+            }
+            "DELETE servers/*/timeouts/*" -> {
+                val (ended, active) = timeouts.active.partition { it.user.id == path[3] }
+                timeouts = ServerTimeouts(active, ended.map { it.copy(endedAt = ago(0), endedBy = levi) } + timeouts.history)
+                ""
+            }
             "GET servers/*/bans" -> json(listOf(Ban(user("u20", "Rafael Couto"), "Spam no chat", ago(9000))))
             "GET servers/*/invite" -> json(invite())
             "GET servers/*/invites" -> json(listOf(
@@ -186,7 +225,11 @@ object Demo {
             "PATCH servers/*" -> json(servers[0])
             "GET invites/*" -> json(invite(id, servers[1]))
             "POST invites/*/join" -> json(servers[1])
-            "GET channels/*/messages" -> json(MessagePage(messages.filter { it.channelId == id }, false))
+            "GET channels/*/messages" -> {
+                val all = messages.filter { it.channelId == id && it.id.toLong() < (field("before")?.toLong() ?: Long.MAX_VALUE) && it.id.toLong() > (field("after")?.toLong() ?: 0) }
+                val limit = field("limit")?.toInt() ?: 50
+                json(MessagePage(if (field("after") != null) all.take(limit) else all.takeLast(limit), all.size > limit))
+            }
             "POST channels/*/messages" -> msg(id, levi, 0, field("content").orEmpty()) {
                 copy(clientId = field("clientId")!!, attachments = files.mapNotNull(uploads::get).map { Attachment(it.id, it.name, it.url, it.size, it.contentType, it.width, it.height) },
                     linkPreview = LinkPreview.firstLink(content)?.takeIf { field("linkPreview") != "false" }?.let(::preview))
@@ -217,7 +260,8 @@ object Demo {
                 }.reactions)
             }
             "GET channels/*/pins" -> json(messages.filter { it.channelId == id && it.pinnedAt != null })
-            "GET reads" -> json(listOf(ReadState("c1", "s1", "0", 2), ReadState("c2", "s1", "1004", 3), ReadState("x1", "s2", "0", 4), ReadState("d2", null, "0", 2)))
+            "GET reads" -> json(listOf(ReadState("c1", "s1", "0", 2), ReadState("c2", "s1", "1004", 3), ReadState("x1", "s2", "0", 4), ReadState("d2", null, "0", 2))
+                .map { state -> state.copy(firstUnreadId = messages.filter { it.channelId == state.channelId && it.author.id != "u0" }.takeLast(state.unread).firstOrNull()?.id) })
             "POST channels/*/read" -> json(ReadMark(id, field("messageId")!!))
             "GET dms" -> json(dms())
             "POST dms" -> json(dms().firstOrNull { it.user.id == field("userId") } ?: dms().first())
@@ -237,7 +281,8 @@ object Demo {
             "GET search" -> json(SearchResults(
                 channels.filter { it.name.contains(q, true) }.map { ChannelHit(it.id, "s1", "Estúdio Norte", it.name, it.type) },
                 everybody.filter { it.id != "u0" && it.name.contains(q, true) },
-                messages.filter { it.channelId == "c2" && it.content.contains(q, true) }.map { MessageHit(it.id, "c2", "geral", "s1", "Estúdio Norte", it.author, it.content, it.createdAt, it.mentions) }))
+                messages.filter { it.channelId == "c2" && it.content.contains(q, true) }.map { MessageHit(it.id, "c2", "geral", "s1", "Estúdio Norte", it.author, it.content, it.createdAt, it.mentions) },
+                directMessages = messages.mapNotNull { found -> dmPeople.firstOrNull { it.first == found.channelId }?.second?.takeIf { found.content.contains(q, true) }?.let { DirectMessageHit(found.id, found.channelId, it, found.author, found.content, found.createdAt) } }))
             "GET link-preview" -> json(preview(field("url")!!))
             "POST files" -> {
                 val name = field("name")!!

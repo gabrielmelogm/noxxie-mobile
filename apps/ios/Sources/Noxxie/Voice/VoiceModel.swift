@@ -181,6 +181,7 @@ final class VoiceModel {
     // MARK: - Entrar e sair
 
     func join(_ channel: Channel) async {
+        guard self.channel?.id == channel.id || !refusedByTimeout(channel) else { return }
         showingCall = true
         guard self.channel?.id != channel.id, let app else { return }
         guard app.connected else {
@@ -485,6 +486,9 @@ final class VoiceModel {
         case let .error(operation, message) where operation == "voice.ring":
             // Sem permissão, a pessoa não está no servidor, já foi chamada há pouco…
             notice = message
+        case let .error(operation, message) where operation == "voice.join":
+            // De castigo, sem acesso, sala cheia…
+            if channel != nil, !joined || droppedAt != nil { fail(message) }
         default:
             break
         }
@@ -547,6 +551,15 @@ final class VoiceModel {
         default:
             break
         }
+    }
+
+    /// De castigo no servidor da sala: nem tenta entrar.
+    private func refusedByTimeout(_ channel: Channel) -> Bool {
+        guard let app, let timeout = app.moderation.ownTimeout(serverId: channel.serverId) else { return false }
+        let locale = app.language.locale
+        app.alert = String(format: settingsString("Você está de castigo em %@ até %@. Motivo: %@", locale: locale),
+                           timeout.serverName, TimeoutText.when(timeout.expiresAt, locale: locale), timeout.reason)
+        return true
     }
 
     private func fail(_ message: String) {

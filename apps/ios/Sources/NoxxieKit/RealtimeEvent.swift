@@ -17,7 +17,8 @@ public enum RealtimeEvent: Sendable {
     case typing(channelId: String, user: User)
 
     case presenceUpdated(userId: String, status: PresenceStatus)
-    case readUpdated(channelId: String, lastReadId: String)
+    /// `unread`: o que ainda falta ler; servidores antigos não mandam.
+    case readUpdated(channelId: String, lastReadId: String, unread: Int?)
     case dmCreated(Conversation)
     case friendsChanged
     /// A própria pessoa bloqueou ou desbloqueou alguém, neste ou em outro aparelho.
@@ -32,9 +33,20 @@ public enum RealtimeEvent: Sendable {
     case channelUpdated(Channel)
     case channelDeleted(serverId: String?, channelId: String)
     case channelsChanged(serverId: String)
+    /// As categorias ou a ordem dos canais mudaram: recarregar as duas listas.
+    case categoriesChanged(serverId: String)
+    /// A pessoa recolheu ou abriu uma categoria, talvez em outro aparelho.
+    case categoryCollapsed(serverId: String, categoryId: String, collapsed: Bool)
     case serverUpdated(Server)
     /// `server.deleted`, `server.banned` e `server.left`.
     case serverGone(serverId: String)
+
+    /// A pessoa ficou de castigo num servidor, ou ele foi encerrado antes do prazo (`nil`).
+    case timeoutUpdated(serverId: String, serverName: String, timeout: OwnTimeout?)
+    /// Os castigos do servidor mudaram: só chega a quem pode dar.
+    case timeoutsChanged(serverId: String)
+    /// Os cargos ou as pessoas do servidor assinado mudaram.
+    case membershipChanged(serverId: String)
 
     /// Quem está em cada sala de voz do servidor assinado.
     case serverSnapshot(serverId: String?, channels: [String: [VoiceParticipant]])
@@ -85,7 +97,7 @@ public enum RealtimeEvent: Sendable {
             return .presenceUpdated(userId: p.userId, status: p.status)
         case "read.updated":
             let p = try payload(ReadUpdated.self)
-            return .readUpdated(channelId: p.channelId, lastReadId: p.lastReadId)
+            return .readUpdated(channelId: p.channelId, lastReadId: p.lastReadId, unread: p.unread)
         case "dm.created": return .dmCreated(try payload(DMCreated.self).conversation)
         case "friends.changed": return .friendsChanged
         case "blocks.changed": return .blocksChanged
@@ -98,9 +110,19 @@ public enum RealtimeEvent: Sendable {
             let p = try payload(ChannelDeleted.self)
             return .channelDeleted(serverId: p.serverId, channelId: p.channelId)
         case "channels.changed": return .channelsChanged(serverId: try payload(ServerRef.self).serverId)
+        case "categories.changed": return .categoriesChanged(serverId: try payload(ServerRef.self).serverId)
+        case "category.collapsed":
+            let p = try payload(CategoryCollapsed.self)
+            return .categoryCollapsed(serverId: p.serverId, categoryId: p.categoryId, collapsed: p.collapsed)
         case "server.updated": return .serverUpdated(try payload(ServerPayload.self).server)
         case "server.deleted", "server.banned", "server.left":
             return .serverGone(serverId: try payload(ServerRef.self).serverId)
+        case "timeout.updated":
+            let p = try payload(TimeoutUpdated.self)
+            return .timeoutUpdated(serverId: p.serverId, serverName: p.serverName, timeout: p.timeout)
+        case "timeouts.changed": return .timeoutsChanged(serverId: try payload(ServerRef.self).serverId)
+        case "roles.updated", "member.joined", "member.updated", "member.left":
+            return .membershipChanged(serverId: try payload(ServerRef.self).serverId)
         case "server.snapshot":
             let p = try payload(ServerSnapshot.self)
             return .serverSnapshot(serverId: p.serverId, channels: p.channels)
@@ -138,12 +160,14 @@ public enum RealtimeEvent: Sendable {
     private struct MessageReactions: Decodable { let channelId: String; let messageId: String; let reactions: [Reaction] }
     private struct Typing: Decodable { let channelId: String; let user: User }
     private struct Presence: Decodable { let userId: String; let status: PresenceStatus }
-    private struct ReadUpdated: Decodable { let channelId: String; let lastReadId: String }
+    private struct ReadUpdated: Decodable { let channelId: String; let lastReadId: String; let unread: Int? }
     private struct DMCreated: Decodable { let conversation: Conversation }
     private struct UserPayload: Decodable { let user: User }
     private struct ChannelPayload: Decodable { let channel: Channel }
     private struct ChannelDeleted: Decodable { let serverId: String?; let channelId: String }
+    private struct CategoryCollapsed: Decodable { let serverId: String; let categoryId: String; let collapsed: Bool }
     private struct ServerRef: Decodable { let serverId: String }
+    private struct TimeoutUpdated: Decodable { let serverId: String; let serverName: String; let timeout: OwnTimeout? }
     private struct ServerPayload: Decodable { let server: Server }
     private struct ServerSnapshot: Decodable { let serverId: String?; let channels: [String: [VoiceParticipant]] }
     private struct VoiceParticipants: Decodable { let serverId: String; let channelId: String; let participants: [VoiceParticipant] }

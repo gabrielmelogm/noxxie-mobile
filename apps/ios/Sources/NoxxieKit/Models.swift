@@ -109,9 +109,11 @@ public struct Channel: Codable, Hashable, Identifiable, Sendable {
     public var readOnly: Bool?
     public var isPrivate: Bool?
     public var mute: ChannelMute?
+    /// A categoria, na lista de canais e no `channel.created`. Nos outros eventos não vem: continua a mesma.
+    public var categoryId: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, serverId, name, type, source, readOnly, mute
+        case id, serverId, name, type, source, readOnly, mute, categoryId
         case isPrivate = "private"
     }
 
@@ -278,12 +280,15 @@ public struct ReadState: Codable, Hashable, Sendable {
     public var lastReadId: String
     /// Limitado a 100 pela API.
     public var unread: Int
+    /// A primeira não lida: diz onde abrir uma conversa que nunca foi lida.
+    public var firstUnreadId: String?
 
-    public init(channelId: String, serverId: String?, lastReadId: String, unread: Int) {
+    public init(channelId: String, serverId: String?, lastReadId: String, unread: Int, firstUnreadId: String? = nil) {
         self.channelId = channelId
         self.serverId = serverId
         self.lastReadId = lastReadId
         self.unread = unread
+        self.firstUnreadId = firstUnreadId
     }
 }
 

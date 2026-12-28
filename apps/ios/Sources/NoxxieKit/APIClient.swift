@@ -8,6 +8,8 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
     case unauthorized
     /// Resposta `{"error": "..."}` da API, já em português.
     case server(status: Int, message: String)
+    /// O filtro do servidor ou um castigo.
+    case moderation(ModerationRefusal)
     case invalidResponse
     case network(String)
 
@@ -15,6 +17,7 @@ public enum APIError: Error, LocalizedError, Equatable, Sendable {
         switch self {
         case .unauthorized: "Sua sessão expirou. Entre de novo."
         case .server(_, let message): message
+        case .moderation(let refusal): refusal.message
         case .invalidResponse: "Resposta inválida do servidor."
         case .network: "Não foi possível falar com o servidor. Verifique sua conexão."
         }
@@ -223,9 +226,10 @@ public actor APIClient {
         try await send("GET", "/servers/\(serverId)/channels")
     }
 
-    public func messages(channelId: String, before: String? = nil, limit: Int = 50) async throws -> MessagePage {
+    public func messages(channelId: String, before: String? = nil, after: String? = nil, limit: Int = 50) async throws -> MessagePage {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        if let after { query.append(URLQueryItem(name: "after", value: after)) }
         return try await send("GET", "/channels/\(channelId)/messages", query: query)
     }
 
@@ -309,10 +313,12 @@ public actor APIClient {
         return try await send(add ? "PUT" : "DELETE", "/channels/\(channelId)/messages/\(messageId)/reactions/\(encoded)")
     }
 
-    public func markRead(channelId: String, messageId: String) async throws {
+    /// Devolve quantas ainda faltam ler (`nil` em servidores antigos).
+    public func markRead(channelId: String, messageId: String) async throws -> Int? {
         struct Body: Encodable { let messageId: String }
-        struct Response: Decodable { let channelId: String }
-        let _: Response = try await send("POST", "/channels/\(channelId)/read", body: Body(messageId: messageId))
+        struct Response: Decodable { let channelId: String; let unread: Int? }
+        let response: Response = try await send("POST", "/channels/\(channelId)/read", body: Body(messageId: messageId))
+        return response.unread
     }
 
     public func readStates() async throws -> [ReadState] { try await send("GET", "/reads") }
@@ -346,6 +352,15 @@ public actor APIClient {
         struct Results: Decodable { let people: [User] }
         let results: Results = try await send("GET", "/search", query: [URLQueryItem(name: "q", value: query)])
         return results.people
+    }
+
+    /// Mensagens dos servidores e das conversas diretas. Para a próxima página de
+    /// um grupo, só o cursor dele: a resposta traz só aquele grupo.
+    public func search(_ query: String, before: String? = nil, beforeDirect: String? = nil) async throws -> SearchResults {
+        var items = [URLQueryItem(name: "q", value: query)]
+        if let before { items.append(URLQueryItem(name: "before", value: before)) }
+        if let beforeDirect { items.append(URLQueryItem(name: "beforeDirect", value: beforeDirect)) }
+        return try await send("GET", "/search", query: items)
     }
 
     // MARK: - Servidores e convites
@@ -388,6 +403,47 @@ public actor APIClient {
         try await send("GET", "/servers/\(serverId)/members")
     }
 
+    // MARK: - Moderação do servidor
+
+    public func roles(serverId: String) async throws -> [Role] { try await send("GET", "/servers/\(serverId)/roles") }
+
+    /// Muda só as permissões do cargo.
+    public func updateRole(serverId: String, roleId: String, permissions: ServerPermissions) async throws -> Role {
+        struct Body: Encodable { let permissions: ServerPermissions }
+        return try await send("PATCH", "/servers/\(serverId)/roles/\(roleId)", body: Body(permissions: permissions))
+    }
+
+    /// As listas do servidor (quem gerencia o servidor).
+    public func serverFilter(serverId: String) async throws -> ServerFilter { try await send("GET", "/servers/\(serverId)/filter") }
+
+    public func saveServerFilter(serverId: String, _ filter: ServerFilter) async throws -> ServerFilter {
+        try await send("PUT", "/servers/\(serverId)/filter", body: filter)
+    }
+
+    /// O que estas listas, salvas ou não, recusariam numa mensagem.
+    public func testServerFilter(serverId: String, content: String, words: [String], links: [String]) async throws -> [FilterMatch] {
+        struct Body: Encodable { let content: String; let words, links: [String] }
+        struct Response: Decodable { let matches: [FilterMatch] }
+        let response: Response = try await send("POST", "/servers/\(serverId)/filter/test", body: Body(content: content, words: words, links: links))
+        return response.matches
+    }
+
+    /// Os castigos da própria pessoa, em todos os servidores.
+    public func ownTimeouts() async throws -> [OwnTimeout] { try await send("GET", "/me/timeouts") }
+
+    /// Os castigos do servidor (quem pode dar castigo).
+    public func timeouts(serverId: String) async throws -> ServerTimeouts { try await send("GET", "/servers/\(serverId)/timeouts") }
+
+    public func giveTimeout(serverId: String, userId: String, duration: TimeoutDuration, reason: String) async throws -> OwnTimeout {
+        struct Body: Encodable { let durationSeconds: Int; let reason: String }
+        return try await send("PUT", "/servers/\(serverId)/timeouts/\(userId)", body: Body(durationSeconds: duration.rawValue, reason: reason))
+    }
+
+    /// Encerra antes do prazo.
+    public func endTimeout(serverId: String, userId: String) async throws {
+        try await sendEmpty("DELETE", "/servers/\(serverId)/timeouts/\(userId)")
+    }
+
     public func acceptFriend(userId: String) async throws {
         struct Response: Decodable { let status: String }
         let _: Response = try await send("POST", "/friends/requests/\(userId)/accept")
@@ -401,6 +457,48 @@ public actor APIClient {
     public func voiceConfig() async throws -> [IceServer] {
         let config: IceConfig = try await send("GET", "/voice/config")
         return config.iceServers
+    }
+
+    // MARK: - Categorias de canais
+
+    /// Na ordem de mostrar, só as que a pessoa vê.
+    public func categories(serverId: String) async throws -> [ChannelCategory] {
+        try await send("GET", "/servers/\(serverId)/categories")
+    }
+
+    public func roleSummaries(serverId: String) async throws -> [RoleSummary] {
+        try await send("GET", "/servers/\(serverId)/roles")
+    }
+
+    public func createCategory(serverId: String, name: String, access: CategoryAccess) async throws -> ChannelCategory {
+        struct Body: Encodable { let name: String; let `private`: Bool; let roles: [String]; let members: [String] }
+        return try await send("POST", "/servers/\(serverId)/categories",
+                              body: Body(name: name, private: access.isPrivate, roles: access.roles, members: access.members))
+    }
+
+    /// Só o que vier muda; o acesso novo vale também para os canais dela.
+    public func updateCategory(id: String, name: String?, access: CategoryAccess?) async throws -> ChannelCategory {
+        struct Body: Encodable { let name: String?; let access: CategoryAccess? }
+        return try await send("PATCH", "/categories/\(id)", body: Body(name: name, access: access))
+    }
+
+    public func categoryAccess(id: String) async throws -> CategoryAccess {
+        try await send("GET", "/categories/\(id)/access")
+    }
+
+    /// Exclui a categoria e, com `channels`, os canais dela.
+    public func deleteCategory(id: String, channels: Bool) async throws {
+        _ = try await perform("DELETE", "/categories/\(id)", query: [URLQueryItem(name: "channels", value: channels ? "delete" : "keep")],
+                              body: Optional<Empty>.none, authenticated: true)
+    }
+
+    /// Recolhe ou abre só para a pessoa, em todos os aparelhos dela.
+    public func setCategoryCollapsed(id: String, _ collapsed: Bool) async throws {
+        try await sendEmpty(collapsed ? "PUT" : "DELETE", "/categories/\(id)/collapse")
+    }
+
+    public func moveChannel(serverId: String, _ move: ChannelMove) async throws {
+        try await sendEmpty("POST", "/servers/\(serverId)/channels/move", body: move)
     }
 
     // MARK: - Transporte
@@ -475,6 +573,7 @@ public actor APIClient {
         case 401:
             throw APIError.unauthorized
         default:
+            if let refusal = ModerationRefusal(data, decoder: decoder) { throw APIError.moderation(refusal) }
             let message = (try? decoder.decode(APIErrorBody.self, from: data))?.error
             throw APIError.server(status: http.statusCode, message: message ?? "Algo deu errado (\(http.statusCode)).")
         }

@@ -46,6 +46,9 @@ final class AttachmentTrayModel {
 
     func dismissNotices() { notices = [] }
 
+    /// Os arquivos de uma mensagem recusada voltam para a bandeja vazia.
+    func restore(_ returned: [OutgoingFile]) { files = returned }
+
     /// Entrega os arquivos à mensagem, que passa a cuidar deles.
     func take() -> [OutgoingFile] {
         defer {

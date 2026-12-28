@@ -36,6 +36,8 @@ class ApiException(
     message: String,
     /** Espera pedida num 429, em segundos. */
     val retryAfter: Int? = null,
+    /** O filtro do servidor ou um castigo recusou. */
+    val refusal: Refusal? = null,
 ) : IOException(message)
 
 /**
@@ -159,6 +161,25 @@ class NoxxieApi(
         send("PUT", json { put("reason", reason) }, "servers", serverId, "bans", userId)
     suspend fun unban(serverId: String, userId: String): Unit = call("DELETE", "servers", serverId, "bans", userId)
 
+    // ---- Moderação do servidor ----
+
+    suspend fun filter(serverId: String): ServerFilter = get("servers", serverId, "filter")
+    suspend fun saveFilter(serverId: String, filter: ServerFilter): ServerFilter = send("PUT", filter, "servers", serverId, "filter")
+    /** O que estas listas, salvas ou não, recusariam numa mensagem. */
+    suspend fun testFilter(serverId: String, content: String, words: List<String>, links: List<String>): List<FilterMatch> =
+        send<_, FilterMatches>("POST", json {
+            put("content", content)
+            putJsonArray("words") { words.forEach { add(it) } }
+            putJsonArray("links") { links.forEach { add(it) } }
+        }, "servers", serverId, "filter", "test").matches
+    /** Os castigos da própria pessoa, em todos os servidores. */
+    suspend fun ownTimeouts(): List<OwnTimeout> = get("me", "timeouts")
+    suspend fun timeouts(serverId: String): ServerTimeouts = get("servers", serverId, "timeouts")
+    /** [seconds]: um dos prazos de [Timeouts.DURATIONS]. 403 quando a hierarquia impede; 409 se já está de castigo. */
+    suspend fun giveTimeout(serverId: String, userId: String, seconds: Int, reason: String): OwnTimeout =
+        send("PUT", json { put("durationSeconds", seconds); put("reason", reason) }, "servers", serverId, "timeouts", userId)
+    suspend fun endTimeout(serverId: String, userId: String): Unit = call("DELETE", "servers", serverId, "timeouts", userId)
+
     // ---- Canais ----
 
     suspend fun channels(serverId: String): List<Channel> = get("servers", serverId, "channels")
@@ -174,6 +195,23 @@ class NoxxieApi(
         send("PUT", mapOf("duration" to duration), "channels", channelId, "mute")
     suspend fun unmuteChannel(channelId: String): Unit = call("DELETE", "channels", channelId, "mute")
     suspend fun mutes(): List<ChannelMuteEntry> = get("mutes")
+
+    // Categorias de canais
+    /** Na ordem de mostrar, só as que a pessoa vê. */
+    suspend fun categories(serverId: String): List<ChannelCategory> = get("servers", serverId, "categories")
+    suspend fun createCategory(serverId: String, category: NewCategory): ChannelCategory =
+        send("POST", category, "servers", serverId, "categories")
+    suspend fun updateCategory(categoryId: String, changes: CategoryChanges): ChannelCategory =
+        send("PATCH", changes, "categories", categoryId)
+    suspend fun categoryAccess(categoryId: String): ChannelAccess = get("categories", categoryId, "access")
+    /** Exclui a categoria e, com [channels], os canais dela. */
+    suspend fun deleteCategory(categoryId: String, channels: Boolean): Unit =
+        request("DELETE", listOf("categories", categoryId), query = mapOf("channels" to if (channels) "delete" else "keep"))
+    /** Recolhe ou abre só para a pessoa, em todos os aparelhos dela. */
+    suspend fun collapseCategory(categoryId: String, collapsed: Boolean): Unit =
+        request(putOrDelete(collapsed), listOf("categories", categoryId, "collapse"), bodyIf(collapsed))
+    suspend fun moveChannel(serverId: String, move: ChannelMove): Unit =
+        send("POST", move.toJson(), "servers", serverId, "channels", "move")
 
     // ---- Mensagens ----
 
@@ -211,8 +249,9 @@ class NoxxieApi(
     suspend fun reads(): List<ReadState> = get("reads")
     suspend fun markRead(channelId: String, messageId: String): ReadMark =
         send("POST", json { put("messageId", messageId) }, "channels", channelId, "read")
-    suspend fun search(q: String, before: String? = null): SearchResults =
-        request("GET", listOf("search"), query = mapOf("q" to q, "before" to before))
+    /** Cada grupo tem o seu cursor; com um deles, a resposta traz só aquele grupo. */
+    suspend fun search(q: String, before: String? = null, beforeDirect: String? = null): SearchResults =
+        request("GET", listOf("search"), query = mapOf("q" to q, "before" to before, "beforeDirect" to beforeDirect))
 
     // ---- Arquivos e GIFs ----
 
@@ -321,6 +360,13 @@ class NoxxieApi(
     @Serializable private data class Link(val url: String)
     @Serializable private data class Enabled(val enabled: Boolean)
     @Serializable private data class ErrorBody(val error: String? = null)
+    @Serializable private data class RefusalBody(val code: String? = null, val kind: FilterKind? = null, val term: String? = null) {
+        fun refusal() = when (code) {
+            "server_filter" -> if (kind != null && term != null) Refusal.Filter(FilterMatch(kind, term)) else null
+            "timed_out" -> Refusal.TimedOut
+            else -> null
+        }
+    }
 
     private fun url(vararg path: String, query: Map<String, String?> = emptyMap()) = base.newBuilder().apply {
         path.forEach { addPathSegment(it) }
@@ -371,6 +417,7 @@ class NoxxieApi(
                     response.code,
                     error ?: "Não foi possível concluir a operação. Tente de novo.",
                     response.header("Retry-After")?.toIntOrNull(),
+                    runCatching { NoxxieJson.decodeFromString<RefusalBody>(text).refusal() }.getOrNull(),
                 )
             }
         }

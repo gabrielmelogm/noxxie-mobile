@@ -7,8 +7,15 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
 
 - Login com Google ou Discord pelo navegador (mesmo fluxo do desktop, veja abaixo)
 - Lista de servidores, canais de texto e não lidas
+- Categorias de canais na mesma ordem do computador, com recolher e expandir salvo na conta. Quem
+  tem **Gerenciar canais** cria, edita, exclui e arrasta em **Opções do servidor**
 - Chat em tempo real: histórico paginado, envio otimista, responder, reagir, editar, apagar,
   menções, links, imagens e anexos, indicador de digitação
+- O chat abre na primeira não lida e só acompanha o final se a pessoa já estava nele. A leitura
+  avança conforme as mensagens aparecem; a partir de três não lidas uma guia leva até a primeira,
+  e um botão volta ao final quando se está a mais de uma tela dele
+- Busca de mensagens nos servidores e nas conversas diretas, pela lupa de **Servidores** e de
+  **Mensagens**, abrindo a conversa na mensagem achada
 - Encaminhar uma mensagem (segurar nela) para até 5 canais ou conversas, com comentário; a origem
   aparece no cartão e abre o canal, sem revelar canais privados a quem não tem acesso
 - Envio de fotos, vídeos e documentos pelo **+**: recentes, galeria inteira, câmera e arquivos, até
@@ -40,7 +47,8 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
   voltar em todas as telas
 
 Ainda não tem: compartilhar a própria tela, push de mensagens,
-criar canais, as configurações de servidor e chamadas diretas (a API só tem salas de voz).
+criar canais, as configurações de servidor (fora a moderação: filtro de palavras
+e castigos) e chamadas diretas (a API só tem salas de voz).
 
 ## Estrutura
 
@@ -53,6 +61,7 @@ Sources/Noxxie/          app SwiftUI
   App/                   entrada, estado global (AppModel), tema, Keychain, push
   Auth/                  login pelo navegador + servidor de loopback
   Chat/                  ChatModel, tela de conversa, envio de arquivos e prévia de link
+  Moderation/            filtro de palavras e castigos do servidor
   Voice/                 chamadas: VoiceModel (WebRTC), Peer e as telas da chamada
   Views/                 servidores, DMs, amigos, perfil
 Tests/NoxxieKitTests/    testes do NoxxieKit

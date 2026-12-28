@@ -331,7 +331,7 @@ fun ProfileScreen(userId: String, serverId: String?) {
                 }
                 Group("Sobre mim") { Text(data.user.bio.ifEmpty { "Ainda não escreveu nada por aqui." }, Modifier.padding(16.dp), if (data.user.bio.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface) }
                 Group("Membro desde") { Text(longDate(data.memberSince), Modifier.padding(16.dp)) }
-                if (server != null && member != null) ManageRoles(server, member)
+                if (server != null && member != null) { TimeoutProfile(server, member); ManageRoles(server, member) }
                 if (data.mutualServers.isNotEmpty() && !mine) Group("Servidores em comum · ${data.mutualServers.size}") {
                     data.mutualServers.forEach { Item(it.name, it.roles.filter { r -> !r.everyone }.joinToString { r -> r.name }.ifEmpty { null }, leading = { ServerIcon(it.name, it.icon, 40.dp) }) { nav.navigate(ServerHome(it.id)) } }
                 }
@@ -378,6 +378,7 @@ fun SearchScreen() {
     val nav = LocalNav.current
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<SearchResults?>(null) }
+    var filter by rememberSaveable { mutableStateOf(SearchFilter.ALL) }
     var busy by remember { mutableStateOf(false) }
     val more = rememberTask()
     val task = rememberTask()
@@ -397,11 +398,18 @@ fun SearchScreen() {
             IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") }
             SearchField(query, "Pessoas, canais e mensagens", Modifier.focusRequester(focus)) { query = it }
         }
+        SearchFilters(filter) { filter = it }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            val found = results ?: return@LazyColumn item { if (!busy) Empty(Icons.Rounded.Search, "Busque em tudo", "Pessoas, servidores, canais e mensagens.") }
-            val servers = store.servers.orEmpty().filter { it.name.matches(query) }
-            if (!busy && servers.isEmpty() && found.people.isEmpty() && found.channels.isEmpty() && found.messages.isEmpty()) item { Empty(Icons.Rounded.SearchOff, "Nada encontrado para “$query”") }
+            val all = results ?: return@LazyColumn item { if (!busy) Empty(Icons.Rounded.Search, "Busque em tudo", "Pessoas, servidores, canais e mensagens.") }
+            // O filtro esconde os outros grupos; pessoas só aparecem em "Tudo".
+            val inServers = filter != SearchFilter.DIRECT
+            val found = all.copy(
+                channels = if (inServers) all.channels else emptyList(), people = if (filter == SearchFilter.ALL) all.people else emptyList(),
+                messages = if (inServers) all.messages else emptyList(), directMessages = if (filter != SearchFilter.SERVERS) all.directMessages else emptyList(),
+            )
+            val servers = if (inServers) store.servers.orEmpty().filter { it.name.matches(query) } else emptyList()
+            if (!busy && found.directMessages.isEmpty() && servers.isEmpty() && found.people.isEmpty() && found.channels.isEmpty() && found.messages.isEmpty()) item { Empty(Icons.Rounded.SearchOff, "Nada encontrado para “$query”") }
             if (servers.isNotEmpty()) item { Heading("Servidores") }
             items(servers, { "s" + it.id }) { Item(it.name, leading = { ServerIcon(it, 40.dp) }) { nav.navigate(ServerHome(it.id)) } }
             if (found.channels.isNotEmpty()) item { Heading("Canais") }
@@ -411,11 +419,19 @@ fun SearchScreen() {
             }
             if (found.people.isNotEmpty()) item { Heading("Pessoas") }
             items(found.people, { "p" + it.id }) { Item(it.name, leading = { Avatar(it, 40.dp, presence(it.id)) }) { nav.navigate(Profile(it.id)) } }
-            if (found.messages.isNotEmpty()) item { Heading("Mensagens") }
-            items(found.messages, { "m" + it.id }) { hit ->
-                Item(hit.author.name, mentionText(hit.content, hit.mentions) + "\n${hit.channelName} · ${hit.serverName} · ${shortDate(hit.createdAt)}", leading = { Avatar(hit.author, 40.dp) }, maxLines = 4) { task { store.loadServer(hit.serverId); nav.navigate(Chat(hit.channelId, hit.id)) } }
+            if (found.directMessages.isNotEmpty()) item { Heading("Conversas diretas") }
+            items(found.directMessages, { "d" + it.id }) { hit ->
+                FoundMessage(hit.user.name, "Conversa direta", hit.createdAt, hit.author, mentionText(hit.content, hit.mentions), query, { Avatar(hit.user, 40.dp) }) {
+                    task { if (store.dm(hit.channelId) == null) store.refreshDms(); nav.navigate(Chat(hit.channelId, hit.id)) }
+                }
             }
-            found.nextCursor?.let { cursor -> item { TextButton({ more { val next = store.api.search(query.trim(), cursor); results = found.copy(messages = found.messages + next.messages, nextCursor = next.nextCursor) } }, Modifier.fillMaxWidth(), !more.busy) { Text("Carregar mais") } } }
+            if (found.directMessages.isNotEmpty()) all.nextDirectCursor?.let { cursor -> item { TextButton({ more { val next = store.api.search(query.trim().take(100), beforeDirect = cursor); if (results === all) results = all.copy(directMessages = (all.directMessages + next.directMessages).distinctBy { it.id }, nextDirectCursor = next.nextDirectCursor) } }, Modifier.fillMaxWidth(), !more.busy) { Text("Mais conversas diretas") } } }
+            if (found.messages.isNotEmpty()) item { Heading("Mensagens nos servidores") }
+            items(found.messages, { "m" + it.id }) { hit ->
+                FoundMessage("#${hit.channelName}", hit.serverName, hit.createdAt, hit.author, mentionText(hit.content, hit.mentions), query, { store.server(hit.serverId)?.let { ServerIcon(it, 40.dp) } ?: Avatar(hit.author, 40.dp) }) { task { store.loadServer(hit.serverId); nav.navigate(Chat(hit.channelId, hit.id)) } }
+            }
+            if (found.messages.isNotEmpty()) all.nextCursor?.let { cursor -> item { TextButton({ more { val next = store.api.search(query.trim().take(100), cursor); if (results === all) results = all.copy(messages = (all.messages + next.messages).distinctBy { it.id }, nextCursor = next.nextCursor) } }, Modifier.fillMaxWidth(), !more.busy) { Text("Mais mensagens dos servidores") } } }
+            if (filter != SearchFilter.SERVERS && !busy) item { Text("Conversas diretas aparecem só para quem participa delas.", Modifier.fillMaxWidth().padding(24.dp, 20.dp), noxxie.subtle, style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
         }
     }
 }

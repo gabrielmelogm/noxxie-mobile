@@ -15,6 +15,9 @@ struct ForwardedCard: View {
             if let channel = forwarded.origin.channel, channel.id != currentChannel {
                 NavigationLink(value: channel) { origin(link: true) }
                     .buttonStyle(.plain)
+                    .simultaneousGesture(TapGesture().onEnded {
+                        if let id = forwarded.origin.messageId { app.prepare(channel, focus: id) }
+                    })
                     .accessibilityHint(Text(settingsString("Abre a conversa de origem", locale: locale)))
             } else {
                 origin(link: false)
