@@ -278,12 +278,15 @@ public struct ReadState: Codable, Hashable, Sendable {
     public var lastReadId: String
     /// Limitado a 100 pela API.
     public var unread: Int
+    /// A primeira não lida: diz onde abrir uma conversa que nunca foi lida.
+    public var firstUnreadId: String?
 
-    public init(channelId: String, serverId: String?, lastReadId: String, unread: Int) {
+    public init(channelId: String, serverId: String?, lastReadId: String, unread: Int, firstUnreadId: String? = nil) {
         self.channelId = channelId
         self.serverId = serverId
         self.lastReadId = lastReadId
         self.unread = unread
+        self.firstUnreadId = firstUnreadId
     }
 }
 

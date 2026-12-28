@@ -467,6 +467,24 @@
 "Enviar sem a prévia" = "Enviar sin la vista previa";
 "Sem prévia, vai só o link" = "Sin vista previa, solo el enlace";
 
+/* Desplazamiento del chat y búsqueda */
+"Ir para o final" = "Ir al final";
+"Marcar lida" = "Marcar como leído";
+"%lld novas mensagens" = "%lld mensajes nuevos";
+"100+ novas mensagens" = "Más de 100 mensajes nuevos";
+"%@ desde %@" = "%@ desde %@";
+"Marcadas como lidas." = "Marcados como leídos.";
+"Buscar mensagens" = "Buscar mensajes";
+"Buscar em tudo" = "Buscar en todo";
+"Tudo" = "Todo";
+"Conversas diretas" = "Mensajes directos";
+"Conversa direta" = "Mensaje directo";
+"Nada encontrado para essa busca." = "No se encontró nada para esa búsqueda.";
+"Conversas diretas aparecem só para quem participa delas." = "Los mensajes directos solo aparecen para quienes participan en ellos.";
+"Mais conversas diretas" = "Más mensajes directos";
+"Mais mensagens dos servidores" = "Más mensajes de los servidores";
+"Busque uma palavra nas suas conversas e nos seus servidores." = "Busca una palabra en tus conversaciones y servidores.";
+
 /* Categorias de canais */
 "Sem canais. Em Editar ordem, arraste um canal para cá." = "Sin canales. En Editar orden, arrastra un canal aquí.";
 "Sem canais." = "Sin canales.";

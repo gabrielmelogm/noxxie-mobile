@@ -225,8 +225,9 @@ class NoxxieApi(
     suspend fun reads(): List<ReadState> = get("reads")
     suspend fun markRead(channelId: String, messageId: String): ReadMark =
         send("POST", json { put("messageId", messageId) }, "channels", channelId, "read")
-    suspend fun search(q: String, before: String? = null): SearchResults =
-        request("GET", listOf("search"), query = mapOf("q" to q, "before" to before))
+    /** Cada grupo tem o seu cursor; com um deles, a resposta traz só aquele grupo. */
+    suspend fun search(q: String, before: String? = null, beforeDirect: String? = null): SearchResults =
+        request("GET", listOf("search"), query = mapOf("q" to q, "before" to before, "beforeDirect" to beforeDirect))
 
     // ---- Arquivos e GIFs ----
 

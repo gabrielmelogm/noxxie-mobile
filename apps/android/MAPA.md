@@ -14,6 +14,7 @@ O app Android é mais um cliente da mesma API: mesmas contas, servidores e canai
 | `RealtimeProtocol.kt` | Eventos e comandos do WebSocket | `packages/shared/src/index.ts` |
 | `Realtime.kt` | Conexão, reconexão e retomada | `apps/desktop/src/lib/realtime.ts` |
 | `LinkPreview.kt` | Prévia de link: tipos, prazo da busca, player aceito e qual link do texto conta | |
+| `ChatScroll.kt` | Rolagem e leitura do chat: onde abre, guia de não lidas, volta ao final; trecho da busca | `apps/desktop/src/lib/chatScroll.ts` |
 | `MediaUpload.kt` | Limites, avisos e textos do envio de mídias; HEIC e grade | |
 
 Ficaram de fora: `screen.*` (desenho na tela compartilhada) e `app.update` (versão do desktop), que
@@ -79,6 +80,10 @@ Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o sit
   `ui/Attachments.kt` tem a bandeja, o envio, a grade da conversa e a tela cheia, com Media3 nos vídeos.
   Os rascunhos ficam num `ViewModel` da conversa e sobrevivem ao giro da tela. HEIC vira JPEG no aparelho
   (até 4096 px) e o tamanho é conferido de novo. A API não manda capa nem duração de vídeo: o app lê as duas do arquivo.
+- **Rolagem da conversa:** abre na primeira não lida (uma página de cada lado) e só acompanha o final se a
+  pessoa já estava nele. A leitura avança com o que aparece na tela. `data/ChatHistory.kt` carrega o histórico,
+  que pode ter mensagens por carregar abaixo (`ChatLog.hasNewer`), e `ui/ChatScroll.kt` posiciona a lista, com a
+  guia (a partir de 3 não lidas) e o botão de ir ao final (a mais de uma tela).
 - **Permissão das fotos:** pedida ao abrir a gaveta. `READ_EXTERNAL_STORAGE` até o Android 12,
   `READ_MEDIA_IMAGES` e `READ_MEDIA_VIDEO` no 13, e acesso parcial (`READ_MEDIA_VISUAL_USER_SELECTED`) no 14 ou
   mais novo. Sem ela, só os recentes somem.

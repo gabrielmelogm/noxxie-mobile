@@ -71,7 +71,7 @@ sealed interface RealtimeEvent {
     /** Repete a cada poucos segundos enquanto a pessoa digita. */
     @Serializable @SerialName("typing") data class Typing(val channelId: String, val user: User) : RealtimeEvent
     @Serializable @SerialName("read.updated")
-    data class ReadUpdated(val channelId: String, val lastReadId: String) : RealtimeEvent
+    data class ReadUpdated(val channelId: String, val lastReadId: String, val unread: Int? = null) : RealtimeEvent
     @Serializable @SerialName("dm.created")
     data class DmCreated(val conversation: DirectConversation) : RealtimeEvent
 

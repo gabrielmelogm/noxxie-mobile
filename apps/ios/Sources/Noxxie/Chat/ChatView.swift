@@ -25,11 +25,18 @@ struct ChatView: View {
     @State private var revealed: Set<String> = []
     /// A folha da pessoa fecha antes de abrir a da denúncia.
     @State private var pendingReport: ReportTarget?
-    /// Última mensagem lida quando a conversa abriu, para a linha "Novas mensagens".
-    @State private var readUpTo: Int64?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var viewport = ChatViewport()
+    /// A lista já está no lugar em que abriu; antes disso nada conta como lido.
+    @State private var positioned = false
+    /// Uma rolagem do app em andamento.
+    @State private var moving = false
+    @State private var away = false
+    @State private var unreadSide: UnreadBatch.Side = .visible
     @FocusState private var composerFocused: Bool
 
     var body: some View {
+        let divider = chat.firstUnread?.id
         ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 ScrollView {
@@ -38,7 +45,11 @@ struct ChatView: View {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
                                 .padding()
-                                .onAppear { loadOlder(proxy) }
+                                .onAppear {
+                                    viewport.topEdge = true
+                                    loadOlder(proxy)
+                                }
+                                .onDisappear { viewport.topEdge = false }
                         } else if chat.loaded {
                             ChannelStart(title: displayTitle, dmUser: dmUser)
                         }
@@ -47,12 +58,12 @@ struct ChatView: View {
                             if previous.map({ !Calendar.current.isDate($0.createdAt, inSameDayAs: message.createdAt) }) ?? !chat.hasMore {
                                 DaySeparator(date: message.createdAt, pill: chat.channel.type != .dm)
                             }
-                            if let readUpTo, message.sequence > readUpTo, previous.map({ $0.sequence <= readUpTo }) ?? false,
-                               message.author.id != app.me?.id {
-                                NewMessagesSeparator()
+                            if message.id == divider {
+                                NewMessagesSeparator().id(Self.unread)
                             }
                             if app.isBlocked(message.author.id), message.kind == nil, !revealed.contains(message.id) {
                                 HiddenMessageRow { revealed.insert(message.id) }
+                                    .modifier(tracked(message))
                                     .id(message.id)
                             } else {
                                 MessageRow(
@@ -68,22 +79,54 @@ struct ChatView: View {
                                         person = message.author
                                     }
                                 )
+                                .modifier(tracked(message))
                                 .id(message.id)
                             }
                         }
-                        ForEach(chat.pending) { item in
+                        if chat.hasNewer {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                                .onAppear {
+                                    viewport.bottomEdge = true
+                                    loadNewer(proxy)
+                                }
+                                .onDisappear { viewport.bottomEdge = false }
+                        }
+                        ForEach(chat.hasNewer ? [] : chat.pending) { item in
                             PendingRow(item: item, chat: chat)
                                 .id(item.id)
                         }
                         Color.clear.frame(height: 4).id(Self.bottom)
                     }
+                    .onGeometryChange(for: EndPlace.self, of: { EndPlace($0) }) { place in
+                        away = place.away
+                        // Uma mensagem nova afasta o final por um instante, até a lista acompanhar.
+                        viewport.atEnd = place.atEnd
+                        if place.atEnd || !moving { chat.atEnd = place.atEnd }
+                        if place.atEnd, positioned, !moving { reportSeen() }
+                    }
                 }
+                .opacity(positioned ? 1 : 0)
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.never)
                 .contentShape(Rectangle())
                 .simultaneousGesture(TapGesture().onEnded { dismissInput() })
-                .onChange(of: chat.messages.last?.id) { scrollToBottom(proxy) }
-                .onChange(of: chat.pending.count) { scrollToBottom(proxy) }
+                .onChange(of: chat.landing) { _, landing in
+                    if let landing { Task { await land(landing, proxy) } }
+                }
+                .onChange(of: chat.followTick) { follow(proxy) }
+                .onChange(of: chat.batch) { updateSide() }
+                .overlay(alignment: .top) { if guide == .top { unreadGuide(.top) } }
+                .overlay(alignment: .bottom) { if guide == .bottom { unreadGuide(.bottom) } }
+                .overlay(alignment: .bottomTrailing) {
+                    if positioned, away || chat.hasNewer {
+                        GoToEndButton { Task { await chat.goToEnd() } }
+                            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.18), value: away || chat.hasNewer)
+                .animation(.easeOut(duration: 0.18), value: guide)
 
                 VStack(spacing: 0) {
                     TypingIndicator(typists: chat.typists)
@@ -139,15 +182,22 @@ struct ChatView: View {
         .navigationTitle(displayTitle)
         .glassScreen(background: Theme.chat)
         .toolbar(.hidden, for: .tabBar)
-        .task { await chat.loadInitial() }
+        .task { await chat.open(fresh: !positioned) }
+        .task(id: chat.highlighted) {
+            guard chat.highlighted != nil else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { chat.highlighted = nil }
+        }
         .onAppear {
-            if let state = app.unread[chat.channel.id], state.unread > 0 {
-                readUpTo = Int64(state.lastReadId)
-            }
             app.activeChannel = chat.channel.id
-            chat.markRead()
+            chat.atEnd = viewport.atEnd
+            if positioned { reportSeen() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { reportSeen() }
         }
         .onDisappear {
+            chat.atEnd = false
             if app.activeChannel == chat.channel.id { app.activeChannel = nil }
         }
         .alert(settingsString("Editar mensagem", locale: locale), isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
@@ -182,6 +232,7 @@ struct ChatView: View {
     }
 
     private static let bottom = "bottom"
+    private static let unread = "unread"
 
     private var mediaVisible: Bool { showingMedia && chat.channel.readOnly != true && dmUser.map { app.isBlocked($0.id) } != true }
 
@@ -268,16 +319,122 @@ struct ChatView: View {
             && message.createdAt.timeIntervalSince(previous.createdAt) < 5 * 60
     }
 
-    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+    // MARK: - Rolagem
+
+    /// Uma mensagem nova chegou com a pessoa no final, ou ela enviou uma.
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard positioned else { return }
+        chat.atEnd = true
+        moving = true
         withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.bottom, anchor: .bottom) }
+        settle(after: 350)
+    }
+
+    private func settle(after milliseconds: Int) {
+        let tick = chat.followTick
+        Task {
+            try? await Task.sleep(for: .milliseconds(milliseconds))
+            guard tick == chat.followTick else { return }
+            chat.atEnd = viewport.atEnd
+            moving = false
+            reportSeen()
+        }
+    }
+
+    /// Para a lista no destino. As linhas têm altura estimada até aparecerem:
+    /// o segundo passo acerta a posição com elas montadas.
+    private func land(_ landing: ChatLanding, _ proxy: ScrollViewProxy) async {
+        moving = true
+        let steps = landing.animated ? [350, 120] : [60, 60, 60]
+        for (index, pause) in steps.enumerated() {
+            guard landing == chat.landing else { return }
+            if landing.animated, index == 0 {
+                withAnimation(.easeOut(duration: 0.3)) { jump(landing.target, proxy, first: true) }
+            } else {
+                jump(landing.target, proxy, first: index == 0)
+            }
+            try? await Task.sleep(for: .milliseconds(pause))
+        }
+        guard landing == chat.landing else { return }
+        if case .message(let id) = landing.target { chat.highlighted = id }
+        chat.atEnd = viewport.atEnd
+        moving = false
+        positioned = true
+        reportSeen()
+        // As bordas que já estavam na tela não avisam de novo.
+        if viewport.topEdge { loadOlder(proxy) }
+        if viewport.bottomEdge { loadNewer(proxy) }
+    }
+
+    private func jump(_ target: ChatLanding.Target, _ proxy: ScrollViewProxy, first: Bool) {
+        switch target {
+        case .end:
+            proxy.scrollTo(Self.bottom, anchor: .bottom)
+        case .unread:
+            guard let message = chat.firstUnread else { return proxy.scrollTo(Self.bottom, anchor: .bottom) }
+            // A linha só existe para o ScrollView depois que a mensagem dela é montada.
+            if first {
+                proxy.scrollTo(message.id, anchor: Self.readingSpot)
+            } else {
+                proxy.scrollTo(Self.unread, anchor: Self.readingSpot)
+            }
+        case .message(let id):
+            proxy.scrollTo(id, anchor: .center)
+        }
+    }
+
+    /// Perto do topo, com um pouco do que veio antes.
+    private static let readingSpot = UnitPoint(x: 0.5, y: 0.12)
+
+    private func tracked(_ message: Message) -> TrackedRow {
+        TrackedRow(id: message.sequence, highlighted: chat.highlighted == message.id, viewport: viewport) { reportSeen() }
+    }
+
+    /// Marca como lido o que já passou pela tela, com o app em uso.
+    private func reportSeen() {
+        guard positioned, !moving, scenePhase == .active else { return }
+        updateSide()
+        if chat.following { return chat.reachedEnd() }
+        if let id = viewport.readUpTo { chat.read(upTo: id) }
+    }
+
+    private func updateSide() {
+        guard let batch = chat.batch else { return }
+        let side = batch.side(firstUnread: chat.firstUnread?.sequence, startsAbove: chat.unreadStartsAbove, visible: viewport.visible)
+        if side != unreadSide { unreadSide = side }
+    }
+
+    private var guide: UnreadBatch.Guide? { positioned ? chat.batch?.guide(at: unreadSide) : nil }
+
+    private func unreadGuide(_ guide: UnreadBatch.Guide) -> some View {
+        UnreadGuide(count: chat.batch?.count ?? 0, since: chat.firstUnread?.createdAt, guide: guide) {
+            Task { await chat.goToUnread() }
+        } markRead: {
+            Task {
+                if await chat.markAllRead() { voice.notice = settingsString("Marcadas como lidas.", locale: locale) }
+            }
+        }
+        .transition(.opacity)
     }
 
     /// Carrega a página anterior e mantém a mensagem que estava no topo.
     private func loadOlder(_ proxy: ScrollViewProxy) {
+        guard positioned else { return }
         let anchor = chat.messages.first?.id
         Task {
             await chat.loadOlder()
-            if let anchor { proxy.scrollTo(anchor, anchor: .top) }
+            if let anchor, chat.messages.first?.id != anchor { proxy.scrollTo(anchor, anchor: .top) }
+        }
+    }
+
+    /// Carrega a página seguinte. Quem estava no fim da lista fica na mesma mensagem.
+    private func loadNewer(_ proxy: ScrollViewProxy) {
+        guard positioned else { return }
+        let anchor = chat.messages.last?.id
+        Task {
+            let atEdge = viewport.bottomEdge
+            await chat.loadNewer()
+            if let anchor, atEdge, viewport.bottomEdge, chat.messages.last?.id != anchor { proxy.scrollTo(anchor, anchor: .bottom) }
         }
     }
 }

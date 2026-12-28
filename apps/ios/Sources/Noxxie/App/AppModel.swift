@@ -53,6 +53,8 @@ final class AppModel {
     let realtime: RealtimeClient
     let voice = VoiceModel()
     @ObservationIgnored private var chats: [String: ChatModel] = [:]
+    /// Leituras a caminho da API, por canal: rolar avança a leitura muitas vezes.
+    @ObservationIgnored private var readReports: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
     /// O primeiro `ready` da sessão vem logo depois do `reload()` do login.
     @ObservationIgnored private var readyBefore = false
@@ -172,6 +174,8 @@ final class AppModel {
         friends = FriendList()
         blocked = []
         unread = [:]
+        readReports.values.forEach { $0.cancel() }
+        readReports = [:]
         config = AppConfig()
         chats = [:]
         readyBefore = false
@@ -313,7 +317,7 @@ final class AppModel {
         if let value = await servers { self.servers = value }
         if let value = await conversations { self.conversations = value }
         if let value = await friends { self.friends = value }
-        if let value = await reads { unread = Dictionary(value.map { ($0.channelId, $0) }, uniquingKeysWith: { a, _ in a }) }
+        if let value = await reads { unread = Dictionary(value.map { ($0.channelId, $0.merged(over: unread[$0.channelId])) }, uniquingKeysWith: { a, _ in a }) }
         await reloadBlocked()
         await loadConfig()
     }
@@ -388,16 +392,34 @@ final class AppModel {
         unread.values.filter { $0.serverId == serverId }.reduce(0) { $0 + $1.unread }
     }
 
-    func markRead(channelId: String, messageId: String) {
-        guard let current = unread[channelId] else {
-            unread[channelId] = ReadState(channelId: channelId, serverId: nil, lastReadId: messageId, unread: 0)
-            Task { _ = await attempt { try await self.api.markRead(channelId: channelId, messageId: messageId) } }
-            return
+    /// A pessoa viu até `id` (veja `ReadState.read`). O aviso à API espera um
+    /// pouco e leva só a última posição.
+    func markRead(_ channel: Channel, upTo id: Int64, others: [Int64], complete: Bool) {
+        var state = unread[channel.id] ?? ReadState(channelId: channel.id, serverId: channel.serverId, lastReadId: "0", unread: 0)
+        guard state.read(upTo: id, others: others, complete: complete) else { return }
+        unread[channel.id] = state
+        guard readReports[channel.id] == nil else { return }
+        readReports[channel.id] = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            readReports[channel.id] = nil
+            guard let sent = unread[channel.id] else { return }
+            let left = await attempt { try await self.api.markRead(channelId: channel.id, messageId: sent.lastReadId) }
+            // A conta da API vale se nada mudou enquanto isso.
+            if let left = left ?? nil, unread[channel.id] == sent { unread[channel.id]?.unread = left }
         }
-        guard (Int64(messageId) ?? 0) > (Int64(current.lastReadId) ?? 0) || current.unread > 0 else { return }
-        unread[channelId]?.lastReadId = messageId
-        unread[channelId]?.unread = 0
-        Task { _ = await attempt { try await self.api.markRead(channelId: channelId, messageId: messageId) } }
+    }
+
+    /// Mostra numa conversa a mensagem achada pela busca.
+    func prepare(_ channel: Channel, focus messageId: String) {
+        chat(for: channel).focusNext = messageId
+        watch(serverId: channel.serverId)
+    }
+
+    /// O canal de uma mensagem achada, com as permissões dele quando dá para carregar.
+    func channel(id: String, serverId: String, name: String) async -> Channel {
+        if channels[serverId]?.contains(where: { $0.id == id }) != true { await loadChannels(serverId: serverId) }
+        return channels[serverId]?.first { $0.id == id } ?? Channel(id: id, serverId: serverId, name: name, type: .text)
     }
 
     func setPresence(_ status: PresenceStatus) {
@@ -439,14 +461,18 @@ final class AppModel {
             break
 
         case let .messageCreated(message, serverId):
-            chats[message.channelId]?.receive(message)
+            let chat = chats[message.channelId]
+            let seen = chat?.following == true
+            chat?.arrived(message)
+            chat?.receive(message)
             if serverId == nil { bumpConversation(with: message) }
-            if message.author.id != me?.id, activeChannel != message.channelId {
+            if message.author.id != me?.id, !seen {
                 var state = unread[message.channelId]
                     ?? ReadState(channelId: message.channelId, serverId: serverId, lastReadId: "0", unread: 0)
-                state.unread = min(100, state.unread + 1)
+                state.received(message.id)
                 unread[message.channelId] = state
-                if presence != .dnd, !voice.inCall, !isBlocked(message.author.id),
+                // Com a conversa aberta, quem lê mais acima vê a guia; não toca.
+                if activeChannel != message.channelId, presence != .dnd, !voice.inCall, !isBlocked(message.author.id),
                    serverId == nil || message.mentions?.contains(where: { $0.id == me?.id }) == true {
                     PushNotifications.shared.playMessageSound()
                 }
@@ -464,9 +490,9 @@ final class AppModel {
             if let index = friends.friends.firstIndex(where: { $0.user.id == userId }) {
                 friends.friends[index].status = status
             }
-        case let .readUpdated(channelId, lastReadId):
-            unread[channelId]?.lastReadId = lastReadId
-            unread[channelId]?.unread = 0
+        case let .readUpdated(channelId, lastReadId, left):
+            unread[channelId]?.synced(upTo: lastReadId, left: left)
+            if unread[channelId]?.unread == 0 { chats[channelId]?.readElsewhere() }
         case .dmCreated(let conversation):
             if !conversations.contains(where: { $0.id == conversation.id }) {
                 conversations.insert(conversation, at: 0)

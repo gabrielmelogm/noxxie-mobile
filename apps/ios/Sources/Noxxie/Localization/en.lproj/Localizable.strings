@@ -467,6 +467,24 @@
 "Enviar sem a prévia" = "Send without the preview";
 "Sem prévia, vai só o link" = "No preview, just the link";
 
+/* Chat scrolling and search */
+"Ir para o final" = "Go to the end";
+"Marcar lida" = "Mark as read";
+"%lld novas mensagens" = "%lld new messages";
+"100+ novas mensagens" = "100+ new messages";
+"%@ desde %@" = "%@ since %@";
+"Marcadas como lidas." = "Marked as read.";
+"Buscar mensagens" = "Search messages";
+"Buscar em tudo" = "Search everything";
+"Tudo" = "All";
+"Conversas diretas" = "Direct messages";
+"Conversa direta" = "Direct message";
+"Nada encontrado para essa busca." = "Nothing found for that search.";
+"Conversas diretas aparecem só para quem participa delas." = "Direct messages only show up for the people in them.";
+"Mais conversas diretas" = "More direct messages";
+"Mais mensagens dos servidores" = "More server messages";
+"Busque uma palavra nas suas conversas e nos seus servidores." = "Search for a word in your conversations and servers.";
+
 /* Categorias de canais */
 "Sem canais. Em Editar ordem, arraste um canal para cá." = "No channels. In Edit order, drag a channel here.";
 "Sem canais." = "No channels.";

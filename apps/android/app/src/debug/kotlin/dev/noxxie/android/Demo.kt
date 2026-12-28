@@ -197,7 +197,11 @@ object Demo {
             "PATCH servers/*" -> json(servers[0])
             "GET invites/*" -> json(invite(id, servers[1]))
             "POST invites/*/join" -> json(servers[1])
-            "GET channels/*/messages" -> json(MessagePage(messages.filter { it.channelId == id }, false))
+            "GET channels/*/messages" -> {
+                val all = messages.filter { it.channelId == id && it.id.toLong() < (field("before")?.toLong() ?: Long.MAX_VALUE) && it.id.toLong() > (field("after")?.toLong() ?: 0) }
+                val limit = field("limit")?.toInt() ?: 50
+                json(MessagePage(if (field("after") != null) all.take(limit) else all.takeLast(limit), all.size > limit))
+            }
             "POST channels/*/messages" -> msg(id, levi, 0, field("content").orEmpty()) {
                 copy(clientId = field("clientId")!!, attachments = files.mapNotNull(uploads::get).map { Attachment(it.id, it.name, it.url, it.size, it.contentType, it.width, it.height) },
                     linkPreview = LinkPreview.firstLink(content)?.takeIf { field("linkPreview") != "false" }?.let(::preview))
@@ -220,7 +224,8 @@ object Demo {
                 }.reactions)
             }
             "GET channels/*/pins" -> json(messages.filter { it.channelId == id && it.pinnedAt != null })
-            "GET reads" -> json(listOf(ReadState("c1", "s1", "0", 2), ReadState("c2", "s1", "1004", 3), ReadState("x1", "s2", "0", 4), ReadState("d2", null, "0", 2)))
+            "GET reads" -> json(listOf(ReadState("c1", "s1", "0", 2), ReadState("c2", "s1", "1004", 3), ReadState("x1", "s2", "0", 4), ReadState("d2", null, "0", 2))
+                .map { state -> state.copy(firstUnreadId = messages.filter { it.channelId == state.channelId && it.author.id != "u0" }.takeLast(state.unread).firstOrNull()?.id) })
             "POST channels/*/read" -> json(ReadMark(id, field("messageId")!!))
             "GET dms" -> json(dms())
             "POST dms" -> json(dms().firstOrNull { it.user.id == field("userId") } ?: dms().first())
@@ -240,7 +245,8 @@ object Demo {
             "GET search" -> json(SearchResults(
                 channels.filter { it.name.contains(q, true) }.map { ChannelHit(it.id, "s1", "Estúdio Norte", it.name, it.type) },
                 everybody.filter { it.id != "u0" && it.name.contains(q, true) },
-                messages.filter { it.channelId == "c2" && it.content.contains(q, true) }.map { MessageHit(it.id, "c2", "geral", "s1", "Estúdio Norte", it.author, it.content, it.createdAt, it.mentions) }))
+                messages.filter { it.channelId == "c2" && it.content.contains(q, true) }.map { MessageHit(it.id, "c2", "geral", "s1", "Estúdio Norte", it.author, it.content, it.createdAt, it.mentions) },
+                directMessages = messages.mapNotNull { found -> dmPeople.firstOrNull { it.first == found.channelId }?.second?.takeIf { found.content.contains(q, true) }?.let { DirectMessageHit(found.id, found.channelId, it, found.author, found.content, found.createdAt) } }))
             "GET link-preview" -> json(preview(field("url")!!))
             "POST files" -> {
                 val name = field("name")!!
