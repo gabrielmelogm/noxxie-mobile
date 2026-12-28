@@ -9,6 +9,12 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
 - Lista de servidores, canais de texto e não lidas
 - Chat em tempo real: histórico paginado, envio otimista, responder, reagir, editar, apagar,
   menções, links, imagens e anexos, indicador de digitação
+- Envio de fotos, vídeos e documentos pelo **+**: recentes, galeria inteira, câmera e arquivos, até
+  10 por mensagem e 15 MB cada, com legenda, progresso e reenvio que não sobe de novo o que já
+  subiu. HEIC vira JPEG e MOV vira MP4 (H.264), porque a API não reconhece os originais como mídia,
+  e a localização sai das fotos JPEG e do que é convertido. Emojis e GIFs ficam no botão da carinha
+- Prévia do primeiro link da mensagem (artigo, vídeo, reel ou post), com o player do YouTube e do
+  Instagram dentro do cartão, e no campo de mensagem, onde dá para enviar sem ela
 - Mensagens diretas e amigos (aceitar, recusar, abrir conversa, status)
 - Status (disponível, ausente, não perturbe) e logout
 - Chamadas de voz: entrar e sair das salas, microfone, som, alto-falante, quem está falando,
@@ -31,7 +37,7 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
 - Telas em Liquid Glass seguindo o protótipo do iPhone, com o gesto de deslizar da borda para
   voltar em todas as telas
 
-Ainda não tem: compartilhar a própria tela, envio de arquivos, push de mensagens,
+Ainda não tem: compartilhar a própria tela, push de mensagens,
 criar canais, as configurações de servidor e chamadas diretas (a API só tem salas de voz).
 
 ## Estrutura
@@ -44,7 +50,7 @@ Sources/NoxxieKit/       só Foundation: modelos, REST, realtime, PKCE (testáve
 Sources/Noxxie/          app SwiftUI
   App/                   entrada, estado global (AppModel), tema, Keychain, push
   Auth/                  login pelo navegador + servidor de loopback
-  Chat/                  ChatModel e tela de conversa
+  Chat/                  ChatModel, tela de conversa, envio de arquivos e prévia de link
   Voice/                 chamadas: VoiceModel (WebRTC), Peer e as telas da chamada
   Views/                 servidores, DMs, amigos, perfil
 Tests/NoxxieKitTests/    testes do NoxxieKit

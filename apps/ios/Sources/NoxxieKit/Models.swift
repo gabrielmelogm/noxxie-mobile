@@ -174,6 +174,8 @@ public struct Message: Codable, Hashable, Identifiable, Sendable {
     public var pinnedAt: Date?
     /// Aviso do sistema, como `member_left`.
     public var kind: String?
+    /// Prévia do primeiro link. Muda por `message.updated` quando fica pronta.
+    public var linkPreview: LinkPreview?
 
     /// Ordem numérica do id (ids são crescentes).
     public var sequence: Int64 { Int64(id) ?? 0 }
@@ -195,13 +197,17 @@ public struct SendMessageBody: Codable, Sendable {
     public var replyTo: String?
     public var files: [String]?
     public var gif: GifChoice?
+    /// `false` envia o link sem a prévia; sem o campo, a API decide.
+    public var linkPreview: Bool?
 
-    public init(clientId: String = UUID().uuidString.lowercased(), content: String, replyTo: String? = nil, files: [String]? = nil, gif: GifChoice? = nil) {
+    public init(clientId: String = UUID().uuidString.lowercased(), content: String, replyTo: String? = nil, files: [String]? = nil,
+                gif: GifChoice? = nil, linkPreview: Bool? = nil) {
         self.clientId = clientId
         self.content = content
         self.replyTo = replyTo
         self.files = files
         self.gif = gif
+        self.linkPreview = linkPreview
     }
 }
 

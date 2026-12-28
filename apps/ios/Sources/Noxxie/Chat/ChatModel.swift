@@ -13,6 +13,11 @@ final class ChatModel {
         let content: String
         let replyTo: String?
         let gif: GifChoice?
+        let files: [OutgoingFile]
+        /// `false` se a pessoa tirou a prévia do link.
+        let linkPreview: Bool?
+        /// O que já subiu: o reenvio continua daqui.
+        var uploads: UploadQueue
         var failed = false
         var id: String { clientId }
     }
@@ -31,10 +36,14 @@ final class ChatModel {
     private(set) var loaded = false
     private(set) var loadingOlder = false
     var replyingTo: Message?
+    /// Os anexos da próxima mensagem.
+    let tray = AttachmentTrayModel()
 
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private var lastTypingSent = Date.distantPast
     @ObservationIgnored private var typingSweep: Task<Void, Never>?
+    /// Envios em andamento, por `clientId`.
+    @ObservationIgnored private var deliveries: [String: Task<Void, Never>] = [:]
 
     init(channel: Channel, app: AppModel) {
         self.channel = channel
@@ -78,46 +87,96 @@ final class ChatModel {
 
     // MARK: - Enviar
 
-    func send(_ text: String) {
+    /// Envia o texto com os anexos da bandeja.
+    func send(_ text: String, linkPreview: Bool? = nil) {
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !content.isEmpty else { return }
-        enqueue(content: String(content.prefix(4000)))
+        guard channel.readOnly != true, tray.preparing == 0, !content.isEmpty || !tray.files.isEmpty else { return }
+        enqueue(content: String(content.prefix(4000)), files: tray.take(), linkPreview: linkPreview)
     }
 
     func sendGif(_ gif: GifChoice) {
         enqueue(content: "", gif: gif)
     }
 
-    private func enqueue(content: String, gif: GifChoice? = nil) {
+    private func enqueue(content: String, gif: GifChoice? = nil, files: [OutgoingFile] = [], linkPreview: Bool? = nil) {
         guard channel.readOnly != true else { return }
-        let item = Pending(clientId: UUID().uuidString.lowercased(), content: content, replyTo: replyingTo?.id, gif: gif)
+        let item = Pending(clientId: UUID().uuidString.lowercased(), content: content, replyTo: replyingTo?.id, gif: gif,
+                           files: files, linkPreview: linkPreview, uploads: UploadQueue(sizes: files.map(\.size)))
         replyingTo = nil
         pending.append(item)
-        deliver(item)
+        deliver(item.clientId)
     }
 
     func retry(_ item: Pending) {
-        guard let index = pending.firstIndex(of: item) else { return }
+        guard let index = pending.firstIndex(where: { $0.clientId == item.clientId }), pending[index].failed else { return }
         pending[index].failed = false
-        deliver(pending[index])
+        deliver(item.clientId)
     }
 
+    /// Desiste de uma mensagem que falhou ou cujos arquivos ainda estão subindo.
     func discard(_ item: Pending) {
-        pending.removeAll { $0.clientId == item.clientId }
+        // Com os arquivos no lugar, a mensagem já está a caminho e não dá mais para parar.
+        guard let item = pending.first(where: { $0.clientId == item.clientId }), item.failed || item.uploads.next != nil else { return }
+        deliveries[item.clientId]?.cancel()
+        settle(item.clientId)
     }
 
-    private func deliver(_ item: Pending) {
-        guard let app else { return }
-        let channelId = channel.id
-        Task {
-            // O `clientId` torna o reenvio seguro: a API devolve a mesma mensagem.
-            let body = SendMessageBody(clientId: item.clientId, content: item.content, replyTo: item.replyTo, gif: item.gif)
-            if let message = await app.attempt({ try await app.api.sendMessage(channelId: channelId, body) }) {
-                receive(message)
-            } else if let index = pending.firstIndex(where: { $0.clientId == item.clientId }) {
-                pending[index].failed = true
+    /// A mensagem saiu da fila: os arquivos temporários não servem mais.
+    private func settle(_ clientId: String) {
+        for item in pending where item.clientId == clientId {
+            for file in item.files { file.delete() }
+        }
+        pending.removeAll { $0.clientId == clientId }
+    }
+
+    private func deliver(_ clientId: String) {
+        deliveries[clientId] = Task {
+            await upload(clientId)
+            await post(clientId)
+            deliveries[clientId] = nil
+        }
+    }
+
+    /// Sobe um arquivo por vez, na ordem, só os que ainda faltam.
+    private func upload(_ clientId: String) async {
+        while let app, let item = pending.first(where: { $0.clientId == clientId }), !item.failed, let index = item.uploads.next {
+            let api = app.api
+            let file = item.files[index]
+            let uploaded = await app.attempt {
+                try await api.uploadFile(name: file.name, data: Data(contentsOf: file.url, options: .mappedIfSafe)) { fraction in
+                    Task { @MainActor in
+                        self.update(clientId) { $0.uploads.advance(index, to: fraction) }
+                    }
+                }
+            }
+            update(clientId) {
+                if let uploaded {
+                    $0.uploads.finish(index, id: uploaded.id)
+                } else {
+                    $0.uploads.interrupt()
+                    $0.failed = true
+                }
             }
         }
+    }
+
+    private func post(_ clientId: String) async {
+        guard let app, let item = pending.first(where: { $0.clientId == clientId }), !item.failed else { return }
+        let api = app.api
+        let channelId = channel.id
+        // O `clientId` torna o reenvio seguro: a API devolve a mesma mensagem.
+        let body = SendMessageBody(clientId: item.clientId, content: item.content, replyTo: item.replyTo,
+                                   files: item.uploads.fileIds, gif: item.gif, linkPreview: item.linkPreview)
+        if let message = await app.attempt({ try await api.sendMessage(channelId: channelId, body) }) {
+            receive(message)
+        } else {
+            update(clientId) { $0.failed = true }
+        }
+    }
+
+    private func update(_ clientId: String, _ change: (inout Pending) -> Void) {
+        guard let index = pending.firstIndex(where: { $0.clientId == clientId }) else { return }
+        change(&pending[index])
     }
 
     /// Avisa que a pessoa está digitando, no máximo a cada 2 s (o mesmo
@@ -164,9 +223,11 @@ final class ChatModel {
     // MARK: - Eventos
 
     func receive(_ message: Message) {
-        pending.removeAll { $0.clientId == message.clientId }
+        settle(message.clientId)
         typists.removeAll { $0.user.id == message.author.id }
         if let index = messages.firstIndex(where: { $0.id == message.id }) {
+            var message = message
+            message.linkPreview = message.linkPreview?.keepingFinished(messages[index].linkPreview)
             messages[index] = message
             return
         }
