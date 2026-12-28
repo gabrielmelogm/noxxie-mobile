@@ -28,44 +28,44 @@ struct AvatarCropView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Spacer(minLength: 0)
-            GeometryReader { area in
-                stage(side: min(area.size.width, area.size.height))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A barra nativa fica sempre abaixo da barra de status; um cabeçalho
+        // próprio no topo desta tela cheia ficava atrás do relógio.
+        NavigationStack {
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                GeometryReader { area in
+                    stage(side: min(area.size.width, area.size.height))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .aspectRatio(1, contentMode: .fit)
+                Spacer(minLength: 0)
+                controls
             }
-            .aspectRatio(1, contentMode: .fit)
-            Spacer(minLength: 0)
-            controls
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black.ignoresSafeArea())
+            .foregroundStyle(.white)
+            .navigationTitle(settingsString("Mover e ajustar", locale: locale))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: onCancel) { SettingsText("Cancelar") }
+                        .tint(.white)
+                        .disabled(saving)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: save) { SettingsText(saving ? "Salvando…" : "Salvar").fontWeight(.bold) }
+                        .tint(Theme.brand)
+                        .disabled(saving || opening)
+                }
+            }
         }
-        .background(Color.black.ignoresSafeArea())
-        .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled()
         .photosPicker(isPresented: $choosing, selection: $selection, matching: .images, preferredItemEncoding: .current)
         .onChange(of: selection) { _, item in
             if let item { Task { await replace(item) } }
         }
-    }
-
-    private var header: some View {
-        ZStack {
-            SettingsText("Mover e ajustar").font(.headline).accessibilityAddTraits(.isHeader)
-            HStack {
-                Button(action: onCancel) { SettingsText("Cancelar").frame(minHeight: 44) }
-                    .disabled(saving)
-                Spacer()
-                Button(action: save) {
-                    SettingsText(saving ? "Salvando…" : "Salvar").fontWeight(.bold)
-                        .foregroundStyle(Theme.brand).frame(minHeight: 44)
-                }
-                .disabled(saving || opening)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
     }
 
     private func stage(side: CGFloat) -> some View {
