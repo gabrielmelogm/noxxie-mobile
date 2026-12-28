@@ -157,29 +157,54 @@ struct ChannelsView: View {
     @Environment(\.locale) private var locale
     let server: Server
     @State private var inviting = false
+    /// Cargos, pessoas e se dá para gerenciar os canais; `nil` enquanto carrega.
+    @State private var management: ChannelManagement?
+    @State private var categorySheet: CategorySheet?
+    @State private var ordering = false
+    @State private var moved = false
+    @State private var orderSaved = false
 
     private var channels: [Channel] { app.channels[server.id] ?? [] }
+    private var manages: Bool { management?.allowed == true }
 
     var body: some View {
+        Group {
+            if ordering && manages { order } else { list }
+        }
+        .sheet(item: $categorySheet) { sheet in categoryContent(sheet) }
+        .task {
+            app.watch(serverId: server.id)
+            async let access = app.loadChannelManagement(serverId: server.id)
+            await app.loadChannels(serverId: server.id)
+            management = await access
+        }
+    }
+
+    private var list: some View {
+        let layout = app.channelLayout(serverId: server.id)
         let text = channels.filter { $0.type == .text }
         let voice = channels.filter { $0.type == .voice }
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                if !text.isEmpty {
-                    GroupHeader("Conversas")
-                    CardList(data: text, separatorInset: 52) { channel in
-                        NavigationLink(value: channel) { TextChannelRow(channel: channel) }
-                            .buttonStyle(CardRowStyle())
+                if !layout.categories.isEmpty {
+                    CategoryList(layout: layout, manages: manages)
+                } else {
+                    if !text.isEmpty {
+                        GroupHeader("Conversas")
+                        CardList(data: text, separatorInset: 52) { channel in
+                            NavigationLink(value: channel) { TextChannelRow(channel: channel) }
+                                .buttonStyle(CardRowStyle())
+                        }
+                    }
+                    if !voice.isEmpty {
+                        GroupHeader("Salas de voz")
+                        VStack(spacing: 10) {
+                            ForEach(voice) { VoiceRoomCard(channel: $0) }
+                        }
                     }
                 }
-                if !voice.isEmpty {
-                    GroupHeader("Salas de voz")
-                    VStack(spacing: 10) {
-                        ForEach(voice) { VoiceRoomCard(channel: $0) }
-                    }
-                }
-                if channels.isEmpty {
+                if channels.isEmpty && layout.categories.isEmpty {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 }
             }
@@ -192,16 +217,91 @@ struct ChannelsView: View {
             VStack(spacing: 0) {
                 GlassNavBar { GlassBackButton() } trailing: {
                     GlassIconButton(symbol: "person.badge.plus", label: "Convidar pessoas") { inviting = true }
+                    if manages {
+                        GlassIconButton(symbol: "ellipsis", label: "Opções do servidor") { categorySheet = .options }
+                    }
                 }
                 ConnectionBanner()
             }
         }
         .glassScreen()
         .sheet(isPresented: $inviting) { InviteSheet(server: server) }
-        .task {
-            app.watch(serverId: server.id)
-            await app.loadChannels(serverId: server.id)
+        .overlay(alignment: .bottom) {
+            if orderSaved {
+                SettingsText("Ordem salva. Todo mundo vê os canais nessa ordem, no computador e no celular.")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .glass(in: .rect(cornerRadius: 22, style: .continuous), interactive: false)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 12)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
         }
+    }
+
+    private var order: some View {
+        ChannelOrderList(server: server, onMove: { moved = true }, onActions: { categorySheet = .actions($0) })
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    GlassNavBar { GlassBackButton { finishOrdering() } } center: {
+                        SettingsText("Editar ordem").font(.headline).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+                    } trailing: {
+                        GlassCapsuleButton(title: "Concluir", tinted: true, height: 44) { finishOrdering() }
+                    }
+                    ConnectionBanner()
+                }
+            }
+            .foregroundStyle(.white)
+            .glassScreen()
+    }
+
+    private func finishOrdering() {
+        ordering = false
+        guard moved else { return }
+        moved = false
+        Task {
+            await app.channelMoves.last?.value
+            // Se algo foi recusado, o alerta já contou.
+            guard app.alert == nil else { return }
+            withAnimation { orderSaved = true }
+            UIAccessibility.post(notification: .announcement,
+                                 argument: settingsString("Ordem salva. Todo mundo vê os canais nessa ordem, no computador e no celular.", locale: locale))
+            try? await Task.sleep(for: .seconds(4))
+            withAnimation { orderSaved = false }
+        }
+    }
+
+    @ViewBuilder
+    private func categoryContent(_ sheet: CategorySheet) -> some View {
+        switch sheet {
+        case .options:
+            CategoryMenuSheet(title: "Opções do servidor", items: [
+                .init(title: "Criar categoria", subtitle: "Agrupa canais de texto e de voz", symbol: "folder.badge.plus") { categorySheet = .create },
+                .init(title: "Editar ordem e categorias", subtitle: "Arrastar canais, renomear ou excluir categorias", symbol: "arrow.up.arrow.down") {
+                    categorySheet = nil
+                    ordering = true
+                },
+            ])
+        case .actions(let category):
+            CategoryMenuSheet(title: category.name, subtitle: summary(category), items: [
+                .init(title: "Editar nome e acesso", subtitle: "Renomear ou deixar privada", symbol: "pencil") { categorySheet = .edit(category) },
+                .init(title: "Excluir categoria", subtitle: "Escolha o que fazer com os canais", symbol: "trash", destructive: true) { categorySheet = .delete(category) },
+            ])
+        case .create:
+            if let management { CategoryFormSheet(server: server, management: management) }
+        case .edit(let category):
+            if let management { CategoryFormSheet(server: server, category: category, management: management) }
+        case .delete(let category):
+            DeleteCategorySheet(category: category)
+        }
+    }
+
+    private func summary(_ category: ChannelCategory) -> String {
+        let count = CategoryText.channels(channels.filter { $0.categoryId == category.id }.count, locale: locale)
+        return category.isPrivate ? count + " · " + settingsString("privada", locale: locale) : count
     }
 
     private var header: some View {
@@ -226,7 +326,7 @@ struct ChannelsView: View {
     }
 }
 
-private struct TextChannelRow: View {
+struct TextChannelRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.locale) private var locale
     let channel: Channel

@@ -394,6 +394,48 @@ public actor APIClient {
         return config.iceServers
     }
 
+    // MARK: - Categorias de canais
+
+    /// Na ordem de mostrar, só as que a pessoa vê.
+    public func categories(serverId: String) async throws -> [ChannelCategory] {
+        try await send("GET", "/servers/\(serverId)/categories")
+    }
+
+    public func roleSummaries(serverId: String) async throws -> [RoleSummary] {
+        try await send("GET", "/servers/\(serverId)/roles")
+    }
+
+    public func createCategory(serverId: String, name: String, access: CategoryAccess) async throws -> ChannelCategory {
+        struct Body: Encodable { let name: String; let `private`: Bool; let roles: [String]; let members: [String] }
+        return try await send("POST", "/servers/\(serverId)/categories",
+                              body: Body(name: name, private: access.isPrivate, roles: access.roles, members: access.members))
+    }
+
+    /// Só o que vier muda; o acesso novo vale também para os canais dela.
+    public func updateCategory(id: String, name: String?, access: CategoryAccess?) async throws -> ChannelCategory {
+        struct Body: Encodable { let name: String?; let access: CategoryAccess? }
+        return try await send("PATCH", "/categories/\(id)", body: Body(name: name, access: access))
+    }
+
+    public func categoryAccess(id: String) async throws -> CategoryAccess {
+        try await send("GET", "/categories/\(id)/access")
+    }
+
+    /// Exclui a categoria e, com `channels`, os canais dela.
+    public func deleteCategory(id: String, channels: Bool) async throws {
+        _ = try await perform("DELETE", "/categories/\(id)", query: [URLQueryItem(name: "channels", value: channels ? "delete" : "keep")],
+                              body: Optional<Empty>.none, authenticated: true)
+    }
+
+    /// Recolhe ou abre só para a pessoa, em todos os aparelhos dela.
+    public func setCategoryCollapsed(id: String, _ collapsed: Bool) async throws {
+        try await sendEmpty(collapsed ? "PUT" : "DELETE", "/categories/\(id)/collapse")
+    }
+
+    public func moveChannel(serverId: String, _ move: ChannelMove) async throws {
+        try await sendEmpty("POST", "/servers/\(serverId)/channels/move", body: move)
+    }
+
     // MARK: - Transporte
 
     private struct Empty: Encodable {}

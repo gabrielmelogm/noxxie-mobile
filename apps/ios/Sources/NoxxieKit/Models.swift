@@ -109,9 +109,11 @@ public struct Channel: Codable, Hashable, Identifiable, Sendable {
     public var readOnly: Bool?
     public var isPrivate: Bool?
     public var mute: ChannelMute?
+    /// A categoria, na lista de canais e no `channel.created`. Nos outros eventos não vem: continua a mesma.
+    public var categoryId: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, serverId, name, type, source, readOnly, mute
+        case id, serverId, name, type, source, readOnly, mute, categoryId
         case isPrivate = "private"
     }
 

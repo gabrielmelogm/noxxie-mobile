@@ -32,6 +32,10 @@ public enum RealtimeEvent: Sendable {
     case channelUpdated(Channel)
     case channelDeleted(serverId: String?, channelId: String)
     case channelsChanged(serverId: String)
+    /// As categorias ou a ordem dos canais mudaram: recarregar as duas listas.
+    case categoriesChanged(serverId: String)
+    /// A pessoa recolheu ou abriu uma categoria, talvez em outro aparelho.
+    case categoryCollapsed(serverId: String, categoryId: String, collapsed: Bool)
     case serverUpdated(Server)
     /// `server.deleted`, `server.banned` e `server.left`.
     case serverGone(serverId: String)
@@ -98,6 +102,10 @@ public enum RealtimeEvent: Sendable {
             let p = try payload(ChannelDeleted.self)
             return .channelDeleted(serverId: p.serverId, channelId: p.channelId)
         case "channels.changed": return .channelsChanged(serverId: try payload(ServerRef.self).serverId)
+        case "categories.changed": return .categoriesChanged(serverId: try payload(ServerRef.self).serverId)
+        case "category.collapsed":
+            let p = try payload(CategoryCollapsed.self)
+            return .categoryCollapsed(serverId: p.serverId, categoryId: p.categoryId, collapsed: p.collapsed)
         case "server.updated": return .serverUpdated(try payload(ServerPayload.self).server)
         case "server.deleted", "server.banned", "server.left":
             return .serverGone(serverId: try payload(ServerRef.self).serverId)
@@ -143,6 +151,7 @@ public enum RealtimeEvent: Sendable {
     private struct UserPayload: Decodable { let user: User }
     private struct ChannelPayload: Decodable { let channel: Channel }
     private struct ChannelDeleted: Decodable { let serverId: String?; let channelId: String }
+    private struct CategoryCollapsed: Decodable { let serverId: String; let categoryId: String; let collapsed: Bool }
     private struct ServerRef: Decodable { let serverId: String }
     private struct ServerPayload: Decodable { let server: Server }
     private struct ServerSnapshot: Decodable { let serverId: String?; let channels: [String: [VoiceParticipant]] }

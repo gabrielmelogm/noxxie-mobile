@@ -7,6 +7,8 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
 
 - Login com Google ou Discord pelo navegador (mesmo fluxo do desktop, veja abaixo)
 - Lista de servidores, canais de texto e não lidas
+- Categorias de canais na mesma ordem do computador, com recolher e expandir salvo na conta. Quem
+  tem **Gerenciar canais** cria, edita, exclui e arrasta em **Opções do servidor**
 - Chat em tempo real: histórico paginado, envio otimista, responder, reagir, editar, apagar,
   menções, links, imagens e anexos, indicador de digitação
 - Envio de fotos, vídeos e documentos pelo **+**: recentes, galeria inteira, câmera e arquivos, até
