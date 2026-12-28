@@ -51,6 +51,13 @@ sealed interface RealtimeEvent {
     @Serializable @SerialName("roles.updated")
     data class RolesUpdated(val serverId: String, val roles: List<Role>) : RealtimeEvent
 
+    // Moderação
+    /** A própria pessoa ficou de castigo, ou ele foi encerrado antes do prazo (null). */
+    @Serializable @SerialName("timeout.updated")
+    data class TimeoutUpdated(val serverId: String, val serverName: String, val timeout: OwnTimeout? = null) : RealtimeEvent
+    /** Os castigos do servidor mudaram: só chega a quem pode dar. */
+    @Serializable @SerialName("timeouts.changed") data class TimeoutsChanged(val serverId: String) : RealtimeEvent
+
     // Mensagens
     /** Em servidores, chega de todos os canais da pessoa, não só do servidor aberto. */
     @Serializable @SerialName("message.created")

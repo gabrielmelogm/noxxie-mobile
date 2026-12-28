@@ -132,7 +132,10 @@ struct ChatView: View {
                     TypingIndicator(typists: chat.typists)
                     if let user = dmUser, app.isBlocked(user.id) {
                         BlockedNotice(user: user)
+                    } else if let ownTimeout {
+                        TimedOutNotice(timeout: ownTimeout)
                     } else {
+                        if let match = chat.refusal { RefusedNotice(match: match, serverId: chat.channel.serverId) }
                         Composer(chat: chat, draft: $draft, focused: $composerFocused, showingMedia: mediaVisible, toggleMedia: toggleMedia) {
                             dismissInput()
                             showingAttachments = true
@@ -182,6 +185,19 @@ struct ChatView: View {
         .navigationTitle(displayTitle)
         .glassScreen(background: Theme.chat)
         .toolbar(.hidden, for: .tabBar)
+        .task {
+            if let serverId = chat.channel.serverId, app.moderation.servers[serverId] == nil { await app.moderation.load(serverId: serverId) }
+        }
+        .onChange(of: ownTimeout == nil) { _, free in if !free { dismissInput() } }
+        .onChange(of: chat.refusedId, initial: true) { _, id in
+            // Se a pessoa já começou outra mensagem, a recusada fica na lista com o motivo.
+            if id != nil, draft.isEmpty, let text = chat.takeBackRefused() { draft = text }
+        }
+        .onChange(of: chat.refusedEdit) { _, refused in
+            guard let refused else { return }
+            editText = refused.text
+            editing = refused.message
+        }
         .task { await chat.open(fresh: !positioned) }
         .task(id: chat.highlighted) {
             guard chat.highlighted != nil else { return }
@@ -204,13 +220,18 @@ struct ChatView: View {
             TextField(settingsString("Mensagem", locale: locale), text: $editText)
             Button(settingsString("Salvar", locale: locale)) { if let editing { chat.edit(editing, to: editText) } }
             Button(settingsString("Cancelar", locale: locale), role: .cancel) {}
+        } message: {
+            if let refused = chat.refusedEdit, refused.message.id == editing?.id {
+                Text(RefusalText.edit(refused.match, server: serverName, locale: locale))
+            }
         }
         .confirmationDialog(settingsString("Apagar esta mensagem?", locale: locale), isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), titleVisibility: .visible) {
             Button(settingsString("Apagar", locale: locale), role: .destructive) { if let confirmDelete { chat.delete(confirmDelete) } }
         }
         .sheet(item: $actionMessage, onDismiss: performMessageAction) { selected in
             if let message = chat.messages.first(where: { $0.id == selected.id }) {
-                MessageActionsDrawer(message: message, me: app.me?.id, canReply: chat.channel.readOnly != true) { action in
+                MessageActionsDrawer(message: message, me: app.me?.id, canReply: chat.channel.readOnly != true && ownTimeout == nil,
+                                     canEdit: ownTimeout == nil) { action in
                     pendingAction = (action, message.id)
                     actionMessage = nil
                 }
@@ -222,7 +243,7 @@ struct ChatView: View {
             report = pendingReport
             pendingReport = nil
         }) { user in
-            PersonSheet(user: user) {
+            PersonSheet(user: user, serverId: chat.channel.serverId) {
                 pendingReport = ReportTarget(user: user)
                 person = nil
             }
@@ -234,7 +255,12 @@ struct ChatView: View {
     private static let bottom = "bottom"
     private static let unread = "unread"
 
-    private var mediaVisible: Bool { showingMedia && chat.channel.readOnly != true && dmUser.map { app.isBlocked($0.id) } != true }
+    /// Meu castigo no servidor deste canal.
+    private var ownTimeout: OwnTimeout? { app.moderation.ownTimeout(serverId: chat.channel.serverId) }
+
+    private var serverName: String { app.servers.first { $0.id == chat.channel.serverId }?.name ?? "" }
+
+    private var mediaVisible: Bool { showingMedia && chat.channel.readOnly != true && ownTimeout == nil && dmUser.map { app.isBlocked($0.id) } != true }
 
     private func dismissInput() {
         composerFocused = false
@@ -302,6 +328,7 @@ struct ChatView: View {
         case .copy:
             UIPasteboard.general.string = message.displayContent
         case .edit:
+            chat.refusedEdit = nil
             editText = message.content
             editing = message
         case .delete:
@@ -605,7 +632,8 @@ struct MessageRow: View {
                     LinkPreviewCard(preview: preview, createdAt: message.editedAt ?? message.createdAt)
                 }
                 if let reactions = message.reactions, !reactions.isEmpty {
-                    ReactionsBar(reactions: reactions, me: app.me?.id) { chat.toggleReaction($0, on: message) }
+                    ReactionsBar(reactions: reactions, me: app.me?.id,
+                                 canAdd: app.moderation.ownTimeout(serverId: chat.channel.serverId) == nil) { chat.toggleReaction($0, on: message) }
                 }
             }
             Spacer(minLength: 0)
@@ -616,6 +644,7 @@ struct MessageRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(message.author.name).font(.subheadline.bold())
             if showsProBadge { ProBadge(size: 9) }
+            TimeoutPill(userId: message.author.id, serverId: chat.channel.serverId)
             if message.discordId != nil {
                 Text("Discord").font(.caption2).foregroundStyle(Theme.muted)
             }
@@ -662,6 +691,8 @@ private struct ReplyLine: View {
 private struct ReactionsBar: View {
     let reactions: [Reaction]
     let me: String?
+    /// `false` de castigo: só dá para tirar a própria reação.
+    let canAdd: Bool
     let toggle: (String) -> Void
 
     var body: some View {
@@ -678,6 +709,7 @@ private struct ReactionsBar: View {
                             .overlay(Capsule().stroke(mine ? Theme.brand : .clear, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
+                    .disabled(!mine && !canAdd)
                 }
             }
         }
@@ -705,6 +737,7 @@ struct AttachmentView: View {
 }
 
 private struct PendingRow: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.locale) private var locale
     let item: ChatModel.Pending
     let chat: ChatModel
@@ -728,6 +761,11 @@ private struct PendingRow: View {
                 if !item.failed, item.uploads.next != nil {
                     Button(settingsString("Cancelar envio", locale: locale), role: .destructive) { chat.discard(item) }
                         .font(.caption)
+                }
+                if let match = item.refused {
+                    Text(RefusalText.why(match, server: app.servers.first { $0.id == chat.channel.serverId }?.name ?? "", locale: locale))
+                        .font(.caption)
+                        .foregroundStyle(Theme.dangerText)
                 }
                 if item.failed {
                     HStack {

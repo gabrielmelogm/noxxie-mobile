@@ -146,6 +146,10 @@ class DraftTray : ViewModel() {
     }
 
     fun remove(draft: Draft) { files -= draft; draft.discard() }
+    /** Os anexos de uma mensagem recusada, já enviados para a nuvem. */
+    fun restore(store: Store, sent: List<CloudFile>) {
+        files += sent.map { file -> Draft(Uri.parse(store.api.mediaUrl(file.url)), FileInfo(file.name, file.contentType, file.size), null).apply { ready = file } }
+    }
     fun clear() { files.forEach { it.discard() }; files.clear() }
     override fun onCleared() = clear()
 }

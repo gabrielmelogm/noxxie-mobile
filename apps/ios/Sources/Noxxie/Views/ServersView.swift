@@ -165,6 +165,7 @@ struct ChannelsView: View {
     @State private var ordering = false
     @State private var moved = false
     @State private var orderSaved = false
+    @State private var moderating = false
 
     private var channels: [Channel] { app.channels[server.id] ?? [] }
     private var manages: Bool { management?.allowed == true }
@@ -218,6 +219,9 @@ struct ChannelsView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 GlassNavBar { GlassBackButton() } trailing: {
+                    if app.moderation.canManageFilter(serverId: server.id) || app.moderation.canTimeout(serverId: server.id) {
+                        GlassIconButton(symbol: "shield", label: "Moderação") { moderating = true }
+                    }
                     GlassIconButton(symbol: "person.badge.plus", label: "Convidar pessoas") { inviting = true }
                     if manages {
                         GlassIconButton(symbol: "ellipsis", label: "Opções do servidor") { categorySheet = .options }
@@ -228,6 +232,8 @@ struct ChannelsView: View {
         }
         .glassScreen()
         .sheet(isPresented: $inviting) { InviteSheet(server: server) }
+        .navigationDestination(isPresented: $moderating) { ServerModerationView(server: server) }
+        .task { await app.moderation.load(serverId: server.id) }
         .overlay(alignment: .bottom) {
             if orderSaved {
                 SettingsText("Ordem salva. Todo mundo vê os canais nessa ordem, no computador e no celular.")

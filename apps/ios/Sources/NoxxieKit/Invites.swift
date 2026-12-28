@@ -53,7 +53,7 @@ public struct ServerMember: Codable, Hashable, Identifiable, Sendable {
     public var user: User
     public var owner: Bool
     public var status: PresenceStatus?
-    /// Os cargos da pessoa, sem o @everyone.
+    /// Ids dos cargos, sem o @everyone.
     public var roles: [String]?
     public var id: String { user.id }
 }
