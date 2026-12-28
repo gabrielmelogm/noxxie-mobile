@@ -19,6 +19,8 @@ final class ChatModel {
         /// O que já subiu: o reenvio continua daqui.
         var uploads: UploadQueue
         var failed = false
+        /// O que o filtro do servidor recusou no texto.
+        var refused: FilterMatch?
         var id: String { clientId }
     }
 
@@ -38,6 +40,11 @@ final class ChatModel {
     var replyingTo: Message?
     /// Os anexos da próxima mensagem.
     let tray = AttachmentTrayModel()
+    /// A mensagem que o filtro acabou de recusar, à espera de voltar ao campo.
+    private(set) var refusedId: String?
+    /// Por que o texto voltou ao campo; some no próximo envio.
+    private(set) var refusal: FilterMatch?
+    var refusedEdit: RefusedEdit?
 
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private var lastTypingSent = Date.distantPast
@@ -103,6 +110,7 @@ final class ChatModel {
         let item = Pending(clientId: UUID().uuidString.lowercased(), content: content, replyTo: replyingTo?.id, gif: gif,
                            files: files, linkPreview: linkPreview, uploads: UploadQueue(sizes: files.map(\.size)))
         replyingTo = nil
+        refusal = nil
         pending.append(item)
         deliver(item.clientId)
     }
@@ -110,6 +118,7 @@ final class ChatModel {
     func retry(_ item: Pending) {
         guard let index = pending.firstIndex(where: { $0.clientId == item.clientId }), pending[index].failed else { return }
         pending[index].failed = false
+        pending[index].refused = nil
         deliver(item.clientId)
     }
 
@@ -167,10 +176,41 @@ final class ChatModel {
         // O `clientId` torna o reenvio seguro: a API devolve a mesma mensagem.
         let body = SendMessageBody(clientId: item.clientId, content: item.content, replyTo: item.replyTo,
                                    files: item.uploads.fileIds, gif: item.gif, linkPreview: item.linkPreview)
-        if let message = await app.attempt({ try await api.sendMessage(channelId: channelId, body) }) {
+        switch await app.attempt({ try await catchingRefusal { try await api.sendMessage(channelId: channelId, body) } }) {
+        case .success(let message):
             receive(message)
-        } else {
+        case .failure(let error):
             update(clientId) { $0.failed = true }
+            refused(error) { match in
+                update(clientId) { $0.refused = match }
+                refusedId = clientId
+            }
+        case nil:
+            update(clientId) { $0.failed = true }
+        }
+    }
+
+    /// Devolve ao campo vazio a mensagem recusada, com os anexos e a resposta.
+    /// `nil` se não há o que devolver ou a bandeja já tem outros anexos.
+    func takeBackRefused() -> String? {
+        guard let id = refusedId else { return nil }
+        refusedId = nil
+        guard tray.count == 0, let item = pending.first(where: { $0.clientId == id }), let match = item.refused else { return nil }
+        pending.removeAll { $0.clientId == id }
+        tray.restore(item.files)
+        if replyingTo == nil { replyingTo = messages.first { $0.id == item.replyTo } }
+        refusal = match
+        return item.content
+    }
+
+    /// O filtro é tratado por quem chamou; o castigo aparece no alerta do app.
+    private func refused(_ error: ModerationRefusal, filter: (FilterMatch) -> Void) {
+        switch error.cause {
+        case .filter(let match):
+            filter(match)
+        case .timedOut:
+            app?.alert = error.message
+            Task { await app?.moderation.loadOwn() }
         }
     }
 
@@ -203,8 +243,10 @@ final class ChatModel {
         guard !content.isEmpty, content != message.content, let app else { return }
         let channelId = channel.id
         Task {
-            if let updated = await app.attempt({ try await app.api.editMessage(channelId: channelId, messageId: message.id, content: content) }) {
-                receive(updated)
+            switch await app.attempt({ try await catchingRefusal { try await app.api.editMessage(channelId: channelId, messageId: message.id, content: content) } }) {
+            case .success(let updated): receive(updated)
+            case .failure(let error): refused(error) { refusedEdit = RefusedEdit(message: message, text: content, match: $0) }
+            case nil: break
             }
         }
     }

@@ -157,6 +157,7 @@ struct ChannelsView: View {
     @Environment(\.locale) private var locale
     let server: Server
     @State private var inviting = false
+    @State private var moderating = false
 
     private var channels: [Channel] { app.channels[server.id] ?? [] }
 
@@ -191,6 +192,9 @@ struct ChannelsView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 GlassNavBar { GlassBackButton() } trailing: {
+                    if app.moderation.canManageFilter(serverId: server.id) || app.moderation.canTimeout(serverId: server.id) {
+                        GlassIconButton(symbol: "shield", label: "Moderação") { moderating = true }
+                    }
                     GlassIconButton(symbol: "person.badge.plus", label: "Convidar pessoas") { inviting = true }
                 }
                 ConnectionBanner()
@@ -198,6 +202,8 @@ struct ChannelsView: View {
         }
         .glassScreen()
         .sheet(isPresented: $inviting) { InviteSheet(server: server) }
+        .navigationDestination(isPresented: $moderating) { ServerModerationView(server: server) }
+        .task { await app.moderation.load(serverId: server.id) }
         .task {
             app.watch(serverId: server.id)
             await app.loadChannels(serverId: server.id)

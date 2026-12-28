@@ -38,7 +38,8 @@ SwiftUI, desenvolvido no Linux com o [xtool](https://github.com/xtool-org/xtool)
   voltar em todas as telas
 
 Ainda não tem: compartilhar a própria tela, push de mensagens,
-criar canais, as configurações de servidor e chamadas diretas (a API só tem salas de voz).
+criar canais, as configurações de servidor (fora a moderação: filtro de palavras
+e castigos) e chamadas diretas (a API só tem salas de voz).
 
 ## Estrutura
 
@@ -51,6 +52,7 @@ Sources/Noxxie/          app SwiftUI
   App/                   entrada, estado global (AppModel), tema, Keychain, push
   Auth/                  login pelo navegador + servidor de loopback
   Chat/                  ChatModel, tela de conversa, envio de arquivos e prévia de link
+  Moderation/            filtro de palavras e castigos do servidor
   Voice/                 chamadas: VoiceModel (WebRTC), Peer e as telas da chamada
   Views/                 servidores, DMs, amigos, perfil
 Tests/NoxxieKitTests/    testes do NoxxieKit

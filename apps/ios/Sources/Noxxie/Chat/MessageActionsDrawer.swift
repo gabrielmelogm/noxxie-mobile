@@ -14,6 +14,8 @@ struct MessageActionsDrawer: View {
     let message: Message
     let me: String?
     let canReply: Bool
+    /// `false` de castigo: apagar continua valendo.
+    var canEdit = true
     let onAction: (MessageAction) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -127,8 +129,10 @@ struct MessageActionsDrawer: View {
             }
             if canManage {
                 if !message.content.isEmpty { Divider().padding(.leading, 48) }
-                actionRow("Editar", icon: "pencil", action: .edit)
-                Divider().padding(.leading, 48)
+                if canEdit {
+                    actionRow("Editar", icon: "pencil", action: .edit)
+                    Divider().padding(.leading, 48)
+                }
                 actionRow("Apagar", icon: "trash", action: .delete, role: .destructive)
             }
             if canReport {

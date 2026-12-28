@@ -36,6 +36,13 @@ public enum RealtimeEvent: Sendable {
     /// `server.deleted`, `server.banned` e `server.left`.
     case serverGone(serverId: String)
 
+    /// A pessoa ficou de castigo num servidor, ou ele foi encerrado antes do prazo (`nil`).
+    case timeoutUpdated(serverId: String, serverName: String, timeout: OwnTimeout?)
+    /// Os castigos do servidor mudaram: só chega a quem pode dar.
+    case timeoutsChanged(serverId: String)
+    /// Os cargos ou as pessoas do servidor assinado mudaram.
+    case membershipChanged(serverId: String)
+
     /// Quem está em cada sala de voz do servidor assinado.
     case serverSnapshot(serverId: String?, channels: [String: [VoiceParticipant]])
     case voiceParticipants(serverId: String, channelId: String, participants: [VoiceParticipant])
@@ -101,6 +108,12 @@ public enum RealtimeEvent: Sendable {
         case "server.updated": return .serverUpdated(try payload(ServerPayload.self).server)
         case "server.deleted", "server.banned", "server.left":
             return .serverGone(serverId: try payload(ServerRef.self).serverId)
+        case "timeout.updated":
+            let p = try payload(TimeoutUpdated.self)
+            return .timeoutUpdated(serverId: p.serverId, serverName: p.serverName, timeout: p.timeout)
+        case "timeouts.changed": return .timeoutsChanged(serverId: try payload(ServerRef.self).serverId)
+        case "roles.updated", "member.joined", "member.updated", "member.left":
+            return .membershipChanged(serverId: try payload(ServerRef.self).serverId)
         case "server.snapshot":
             let p = try payload(ServerSnapshot.self)
             return .serverSnapshot(serverId: p.serverId, channels: p.channels)
@@ -144,6 +157,7 @@ public enum RealtimeEvent: Sendable {
     private struct ChannelPayload: Decodable { let channel: Channel }
     private struct ChannelDeleted: Decodable { let serverId: String?; let channelId: String }
     private struct ServerRef: Decodable { let serverId: String }
+    private struct TimeoutUpdated: Decodable { let serverId: String; let serverName: String; let timeout: OwnTimeout? }
     private struct ServerPayload: Decodable { let server: Server }
     private struct ServerSnapshot: Decodable { let serverId: String?; let channels: [String: [VoiceParticipant]] }
     private struct VoiceParticipants: Decodable { let serverId: String; let channelId: String; let participants: [VoiceParticipant] }

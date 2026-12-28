@@ -113,6 +113,8 @@ struct ReportSheet: View {
 /// mensagens e pelo topo da conversa direta.
 struct PersonSheet: View {
     let user: User
+    /// O servidor do canal, para dar ou encerrar um castigo.
+    var serverId: String?
     let onReport: () -> Void
 
     @Environment(AppModel.self) private var app
@@ -131,6 +133,7 @@ struct PersonSheet: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
+            if canAct, let serverId { TimeoutActions(user: user, serverId: serverId) }
             if canAct {
                 SettingsGroup {
                     BlockAction(user: user)

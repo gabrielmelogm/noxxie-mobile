@@ -49,6 +49,8 @@ final class AppModel {
     let api = APIClient()
     let realtime: RealtimeClient
     let voice = VoiceModel()
+    /// Castigos e permissões de moderação dos servidores.
+    let moderation = ModerationModel()
     @ObservationIgnored private var chats: [String: ChatModel] = [:]
     @ObservationIgnored private var listeners: [Task<Void, Never>] = []
     /// O primeiro `ready` da sessão vem logo depois do `reload()` do login.
@@ -61,6 +63,7 @@ final class AppModel {
     init() {
         realtime = RealtimeClient(url: api.realtimeURL)
         voice.attach(self)
+        moderation.attach(self)
         PushNotifications.shared.attach(self)
         listeners.append(Task { [weak self] in
             guard let events = self?.realtime.events else { return }
@@ -156,6 +159,7 @@ final class AppModel {
         defer { endingSession = false }
         sessionID = UUID()
         voice.reset()
+        moderation.reset()
         SessionStore.clear()
         await api.setToken(nil)
         await realtime.stop()
@@ -310,6 +314,7 @@ final class AppModel {
         if let value = await friends { self.friends = value }
         if let value = await reads { unread = Dictionary(value.map { ($0.channelId, $0) }, uniquingKeysWith: { a, _ in a }) }
         await reloadBlocked()
+        await moderation.catchUp()
         await loadConfig()
     }
 
@@ -421,6 +426,7 @@ final class AppModel {
 
     private func handle(_ event: RealtimeEvent) {
         voice.handle(event)
+        moderation.handle(event)
         switch event {
         case .ready:
             guard readyBefore else { readyBefore = true; break }
@@ -432,7 +438,7 @@ final class AppModel {
         case .sessionExpired:
             Task { await endSession() }
         case .pong, .other, .error, .serverSnapshot, .voiceParticipants, .voiceJoined, .voiceLeft, .voiceSignal,
-             .voiceRing, .voiceRingEnded, .voiceReaction:
+             .voiceRing, .voiceRingEnded, .voiceReaction, .timeoutUpdated, .timeoutsChanged, .membershipChanged:
             break
 
         case let .messageCreated(message, serverId):
