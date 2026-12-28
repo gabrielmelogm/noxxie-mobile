@@ -42,6 +42,7 @@ import androidx.navigation.toRoute
 import dev.noxxie.android.data.CallStatus
 import dev.noxxie.android.data.Ring
 import dev.noxxie.android.data.Store
+import dev.noxxie.api.NoxxieJson
 import dev.noxxie.api.Channel
 import kotlinx.serialization.Serializable
 
@@ -62,7 +63,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class ChatDetails(val channel: String)
 @Serializable data class Pins(val channel: String)
 @Serializable data class Members(val server: String)
-@Serializable data class Media(val url: String, val name: String)
+/** Monte com [media]: a lista vai em JSON, porque uma rota só leva valores simples. */
+@Serializable data class Media(val entries: String, val start: Int = 0)
 @Serializable object NewMessageRoute
 @Serializable object AddFriend
 @Serializable data class Profile(val user: String, val server: String? = null)
@@ -244,7 +246,7 @@ private fun Screens() = NavHost(
     composable<ChatDetails> { ChatDetailsScreen(it.toRoute<ChatDetails>().channel) }
     composable<Pins> { PinsScreen(it.toRoute<Pins>().channel) }
     composable<Members> { MembersScreen(it.toRoute<Members>().server) }
-    composable<Media> { it.toRoute<Media>().run { MediaScreen(url, name) } }
+    composable<Media> { it.toRoute<Media>().run { MediaScreen(remember(entries) { NoxxieJson.decodeFromString<List<MediaEntry>>(entries) }, start) } }
     composable<NewMessageRoute> { NewMessageScreen() }
     composable<AddFriend> { AddFriendScreen() }
     composable<Profile> { it.toRoute<Profile>().run { ProfileScreen(user, server) } }

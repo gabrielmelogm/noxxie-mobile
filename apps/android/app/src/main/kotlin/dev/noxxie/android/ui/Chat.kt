@@ -1,8 +1,6 @@
 package dev.noxxie.android.ui
 
-import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,10 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,18 +22,14 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.Reply
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -47,17 +39,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -75,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.emoji2.emojipicker.EmojiPickerView
 import coil3.compose.AsyncImage
 import dev.noxxie.android.data.ChatItem
@@ -85,24 +75,12 @@ import java.time.Duration
 import java.time.Instant
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.RequestBody
-import okio.BufferedSink
 import okio.source
 
-private const val MAX_FILE = 15L * 1024 * 1024
-private const val MAX_FILES = 10
-private const val MAX_TEXT = 4000
 
-/** Arquivo escolhido, enviado para a nuvem enquanto a pessoa escreve. */
-private class Draft(val name: String, val image: Uri?) {
-    var ready by mutableStateOf<CloudFile?>(null)
-    var progress by mutableFloatStateOf(0f)
-    var job: Job? = null
-}
+private const val MAX_TEXT = 4000
 
 @Composable
 fun ChatScreen(channelId: String, jumpTo: String?) {
@@ -327,7 +305,8 @@ private fun MessageRow(item: ChatItem, serverId: String?, grouped: Boolean, high
                 if (message.content.isNotEmpty()) Text(messageText(message.content, message.mentions, store.me?.id), style = MaterialTheme.typography.bodyLarge)
                 if (message.editedAt != null) Text("editada", color = noxxie.subtle, style = MaterialTheme.typography.labelSmall)
                 if ("invite=" in message.content) inviteCode(message.content)?.let { InviteCard(it) }
-                message.attachments.forEach { AttachmentView(it) }
+                MessageAttachments(message.attachments)
+                message.linkPreview?.let { LinkCard(it, message.editedAt ?: message.createdAt) }
                 if (message.reactions.isNotEmpty()) FlowRow(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
                     message.reactions.forEach { reaction ->
                         val mine = store.me?.id in reaction.users
@@ -357,49 +336,6 @@ fun memberColor(serverId: String?, userId: String): Color {
     val held = store.members[serverId]?.firstOrNull { it.user.id == userId }?.roles ?: return ink
     val color = store.roles[serverId].orEmpty().filter { it.id in held && it.color != null }.maxByOrNull { it.position }?.color
     return roleColor(color, MaterialTheme.colorScheme.surface.luminance() < .5f, ink)
-}
-
-@Composable
-private fun AttachmentView(file: Attachment) {
-    val store = LocalStore.current
-    val nav = LocalNav.current
-    val links = LocalUriHandler.current
-    val url = store.api.mediaUrl(file.url)
-    val width = file.width; val height = file.height
-    if (file.deleted) return Text("Arquivo apagado por quem enviou", color = noxxie.subtle, style = MaterialTheme.typography.bodySmall)
-    if (file.contentType?.startsWith("image/") == true && !file.unavailable) {
-        AsyncImage(
-            url, file.filename,
-            Modifier.widthIn(max = 300.dp).heightIn(max = 320.dp).then(if (width != null && height != null && height > 0) Modifier.aspectRatio(width.toFloat() / height, height > width) else Modifier.size(220.dp))
-                .clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClickLabel = "Ver imagem") { nav.navigate(Media(url, file.filename)) },
-            contentScale = ContentScale.Crop,
-        )
-        return
-    }
-    Surface(Modifier.widthIn(max = 320.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Row(Modifier.clickable(onClickLabel = "Baixar") { links.openUri(url) }.padding(12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            FileIcon(file.contentType)
-            Column(Modifier.weight(1f)) {
-                Text(file.filename, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                Text(fileSize(file.size) + if (file.unavailable) " · pode ter expirado" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(Icons.Rounded.Download, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-fun FileIcon(type: String?) = Box(Modifier.size(44.dp).background(noxxie.brandSoft, MaterialTheme.shapes.medium), Alignment.Center) {
-    Icon(
-        when {
-            type == null -> Icons.AutoMirrored.Rounded.InsertDriveFile
-            type.startsWith("image/") -> Icons.Rounded.Image
-            type.startsWith("video/") -> Icons.Rounded.Movie
-            type.startsWith("audio/") -> Icons.Rounded.MusicNote
-            type == "application/pdf" -> Icons.Rounded.PictureAsPdf
-            else -> Icons.AutoMirrored.Rounded.InsertDriveFile
-        }, null, tint = noxxie.brandText,
-    )
 }
 
 @Composable
@@ -435,7 +371,8 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
     val people = channel.serverId?.let { id -> store.members[id].orEmpty().map { it.user } } ?: listOfNotNull(person, store.me)
     val everyone = channel.serverId?.let { store.can(it, Permission.MENTION_EVERYONE) } == true
     var text by rememberSaveable(channel.id, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    val files = remember(channel.id) { mutableStateListOf<Draft>() }
+    val tray = viewModel { DraftTray() }
+    val files = tray.files
     var sheet by remember { mutableStateOf<String?>(null) }
     var typedAt by remember { mutableLongStateOf(0L) }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -444,20 +381,19 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
     LaunchedEffect(editing?.id) { editing?.let { val shown = mentionText(it.content, it.mentions); text = TextFieldValue(shown, TextRange(shown.length)); focus.requestFocus(); keyboard?.show() } }
     LaunchedEffect(reply?.id) { if (reply != null) { focus.requestFocus(); keyboard?.show() } }
 
-    fun attach(uris: List<Uri>): Unit = uris.forEach { uri ->
-        if (files.size >= MAX_FILES) return store.notify("Envie no máximo $MAX_FILES arquivos por mensagem.")
-        val info = FileInfo.read(context, uri) ?: return@forEach store.notify("Não foi possível abrir o arquivo.")
-        if (info.size > MAX_FILE) return@forEach store.notify("${info.name} passa de 15 MB.")
-        val draft = Draft(info.name, uri.takeIf { info.type.startsWith("image/") })
-        files += draft
-        draft.job = scope.launch {
-            try { draft.ready = store.upload(info.name, info.body(context, uri) { draft.progress = it }) }
-            catch (error: CancellationException) { throw error }
-            catch (error: Exception) { files -= draft; store.notify(describe(error)) }
-        }
-    }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_FILES)) { attach(it) }
+    fun attach(uris: List<Uri>) = tray.add(context, store, uris)
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MediaUpload.MAX_FILES)) { attach(it) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { attach(it) }
+    val camera = rememberCamera { uri, file -> tray.add(context, store, listOf(uri), file) }
+
+    // Ao editar não há rascunho de prévia: a API refaz a prévia se o link mudar.
+    val link = remember(text.text, editing == null) { if (editing == null) LinkPreview.firstLink(text.text) else null }
+    val preview by produceState<LinkPreview?>(null, link) {
+        value = null
+        if (link != null) { delay(600); value = store.api.linkPreview(link)?.takeIf { it.kind != LinkKind.LOADING } }
+    }
+    // O link de que a pessoa tirou a prévia. Trocar o link traz a prévia de volta.
+    var bare by rememberSaveable(channel.id) { mutableStateOf<String?>(null) }
 
     val body = text.text.trim()
     val ready = files.all { it.ready != null }
@@ -466,7 +402,7 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
         if (!canSend) return
         val encoded = encodeMentions(body, people, everyone)
         if (editing != null) { if (encoded != editing.content) store.editMessage(editing, encoded); onEditDone() }
-        else { store.send(channel.id, encoded, files = files.mapNotNull { it.ready }, replyTo = reply); files.clear(); onReplyDone() }
+        else { store.send(channel.id, encoded, files = files.mapNotNull { it.ready }, replyTo = reply, linkPreview = link == null || bare != link); tray.clear(); bare = null; onReplyDone() }
         text = TextFieldValue()
     }
     fun insert(part: String) { text = TextFieldValue(text.text.replaceRange(text.selection.min, text.selection.max, part), TextRange(text.selection.min + part.length)) }
@@ -491,20 +427,10 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
                 Text(if (editing != null) "Editando mensagem" else "Respondendo a ${reply?.author?.name}", Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton({ if (editing != null) { text = TextFieldValue(); onEditDone() } else onReplyDone() }) { Icon(Icons.Rounded.Close, "Cancelar") }
             }
-            if (files.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 10.dp), Arrangement.spacedBy(10.dp)) {
-                files.toList().forEach { draft ->
-                    Surface(Modifier.size(132.dp, 100.dp), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Box {
-                            if (draft.image != null) AsyncImage(draft.image, draft.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            else Text(draft.name, Modifier.padding(12.dp).padding(end = 28.dp), style = MaterialTheme.typography.labelMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            FilledIconButton({ draft.job?.cancel(); files -= draft }, Modifier.align(Alignment.TopEnd).size(32.dp).padding(4.dp), colors = IconButtonDefaults.filledIconButtonColors(Color(0xCC1B1B1B), Color.White)) { Icon(Icons.Rounded.Close, "Remover ${draft.name}", Modifier.size(16.dp)) }
-                            if (draft.ready == null) LinearProgressIndicator({ draft.progress }, Modifier.align(Alignment.BottomCenter).fillMaxWidth())
-                        }
-                    }
-                }
-            }
+            if (link != null && bare == link) LinkDraftRemoved { bare = null } else preview?.let { LinkDraft(it) { bare = link } }
+            if (files.isNotEmpty() && editing == null) DraftRow(tray)
             Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
-                if (editing == null) BarButton(Icons.Rounded.Add, "Anexar arquivo ou GIF", size = 48.dp) { sheet = "attach" }
+                if (editing == null) BarButton(Icons.Rounded.Add, "Anexar foto, vídeo ou documento", size = 48.dp) { sheet = "attach" }
                 Row(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(
                         text, {
@@ -516,12 +442,12 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
                         cursorBrush = SolidColor(Brand), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                         decorationBox = { field ->
                             Box {
-                                if (text.text.isEmpty()) Text(if (person != null) "Escrever para ${person.name}" else "Escrever em ${channel.name}", color = noxxie.subtle, fontSize = 16.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (text.text.isEmpty()) Text(if (files.isNotEmpty() && editing == null) "Adicionar legenda" else if (person != null) "Escrever para ${person.name}" else "Escrever em ${channel.name}", color = noxxie.subtle, fontSize = 16.sp, lineHeight = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 field()
                             }
                         },
                     )
-                    if (body.isNotEmpty() || files.isNotEmpty()) BrandIconButton(if (editing != null) Icons.Rounded.Check else Icons.Rounded.ArrowUpward, if (editing != null) "Salvar" else "Enviar", 40.dp, 20.dp, canSend, ::send)
+                    if (body.isNotEmpty() || files.isNotEmpty()) BrandIconButton(if (editing != null) Icons.Rounded.Check else Icons.Rounded.ArrowUpward, if (editing != null) "Salvar" else MediaUpload.sendLabel(files.size), 40.dp, 20.dp, canSend, ::send)
                     else BarButton(Icons.Rounded.Mood, "Inserir emoji", size = 40.dp, iconSize = 22.dp) { sheet = "emoji" }
                 }
             }
@@ -531,47 +457,14 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
     when (sheet) {
         "emoji" -> EmojiSheet({ sheet = null }) { insert(it); sheet = null }
         "gif" -> GifSheet({ sheet = null }) { store.send(channel.id, "", it.choice(), replyTo = reply); onReplyDone(); sheet = null }
-        "attach" -> ModalBottomSheet({ sheet = null }) {
-            Column(Modifier.padding(bottom = 24.dp)) {
-                Item("Fotos e vídeos", icon = Icons.Rounded.PhotoLibrary) { sheet = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
-                Item("Arquivo", "Até 15 MB cada", Icons.Rounded.AttachFile) { sheet = null; documents.launch(arrayOf("*/*")) }
-                Item("GIF", icon = Icons.Rounded.Gif) { sheet = "gif" }
-            }
-        }
-    }
-}
-
-/** Nome, tipo e tamanho de um arquivo do aparelho. */
-class FileInfo(val name: String, val type: String, val size: Long) {
-    fun body(context: Context, uri: Uri, onProgress: (Float) -> Unit = {}) = object : RequestBody() {
-        override fun contentType() = type.toMediaTypeOrNull()
-        override fun contentLength() = size
-        override fun writeTo(sink: BufferedSink) {
-            val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Não foi possível abrir o arquivo.")
-            input.source().use { source ->
-                var sent = 0L
-                while (true) {
-                    val read = source.read(sink.buffer, 64 * 1024)
-                    if (read < 0) break
-                    sent += read
-                    sink.emitCompleteSegments()
-                    onProgress(sent.toFloat() / size.coerceAtLeast(1))
-                }
-            }
-        }
-    }
-
-    companion object {
-        fun read(context: Context, uri: Uri): FileInfo? = runCatching {
-            val resolver = context.contentResolver
-            var name = "arquivo"; var size = -1L
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
-                if (it.moveToFirst()) { name = it.getString(0) ?: name; if (!it.isNull(1)) size = it.getLong(1) }
-            }
-            if (size < 0) size = resolver.openAssetFileDescriptor(uri, "r")!!.use { it.length }
-            if (size < 0) return null
-            FileInfo(name, resolver.getType(uri) ?: "application/octet-stream", size)
-        }.getOrNull()
+        "attach" -> MediaDrawer(
+            files.size, { sheet = null },
+            onPick = { sheet = null; attach(it) },
+            onGallery = { sheet = null; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+            onCamera = { sheet = null; camera(it) },
+            onDocument = { sheet = null; documents.launch(arrayOf("*/*")) },
+            onGif = { sheet = "gif" },
+        )
     }
 }
 
@@ -640,7 +533,7 @@ fun GifSheet(onDismiss: () -> Unit, onPick: (Gif) -> Unit) {
     }
 }
 
-// ---- Detalhes, fixadas, pessoas e imagem ----
+// ---- Detalhes, fixadas e pessoas ----
 
 @Composable
 fun ChatDetailsScreen(channelId: String) {
@@ -733,26 +626,4 @@ fun activityText(activity: Activity) = when (activity.kind) {
     "watching" -> "Assistindo ${activity.name}"
     "competing" -> "Competindo em ${activity.name}"
     else -> activity.name
-}
-
-@Composable
-fun MediaScreen(url: String, name: String) {
-    val nav = LocalNav.current
-    val links = LocalUriHandler.current
-    val context = LocalContext.current
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AsyncImage(
-            url, name, Modifier.fillMaxSize()
-                .pointerInput(Unit) { detectTransformGestures { _, drag, scale, _ -> zoom = (zoom * scale).coerceIn(1f, 6f); pan = if (zoom == 1f) Offset.Zero else pan + drag } }
-                .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }, contentScale = ContentScale.Fit,
-        )
-        TopAppBar(
-            { Text(name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, style = MaterialTheme.typography.titleMedium) },
-            navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Voltar") } },
-            actions = { IconButton({ share(context, url) }) { Icon(Icons.Rounded.Share, "Compartilhar") }; IconButton({ links.openUri(url) }) { Icon(Icons.Rounded.Download, "Baixar") } },
-            colors = TopAppBarDefaults.topAppBarColors(Color(0x99000000), titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White),
-        )
-    }
 }

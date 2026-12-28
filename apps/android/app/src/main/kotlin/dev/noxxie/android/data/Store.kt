@@ -512,9 +512,9 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
         scope.launch { runCatching { api.markRead(channelId, last.id) } }
     }
 
-    fun send(channelId: String, text: String, gif: GifChoice? = null, files: List<CloudFile> = emptyList(), replyTo: ChatMessage? = null) {
+    fun send(channelId: String, text: String, gif: GifChoice? = null, files: List<CloudFile> = emptyList(), replyTo: ChatMessage? = null, linkPreview: Boolean = true) {
         val author = me ?: return
-        val draft = NewMessage(UUID.randomUUID().toString(), text, gif, files.map { it.id }, replyTo?.id)
+        val draft = NewMessage(UUID.randomUUID().toString(), text, gif, files.map { it.id }, replyTo?.id, linkPreview)
         val local = ChatMessage(
             id = draft.clientId, channelId = channelId, clientId = draft.clientId, author = author, content = text,
             createdAt = java.time.Instant.now().toString(),
@@ -537,7 +537,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
         scope.launch {
             try {
                 val sent = api.sendMessage(channelId, draft)
-                mark { ChatItem(sent) }
+                mark { ChatItem(sent.copy(linkPreview = sent.linkPreview?.keepingFinished(it.message.linkPreview))) }
                 markRead(channelId)
             } catch (error: CancellationException) {
                 throw error

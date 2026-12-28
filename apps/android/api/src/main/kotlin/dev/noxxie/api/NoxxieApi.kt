@@ -1,6 +1,7 @@
 package dev.noxxie.api
 
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.Serializable
@@ -224,6 +225,15 @@ class NoxxieApi(
     suspend fun gifs(q: String? = null, page: Int = 1): GifPage =
         request("GET", listOf("gifs"), query = mapOf("q" to q?.ifEmpty { null }, "page" to page.toString()))
 
+    /** Prévia de um link ainda no rascunho. Qualquer falha, até o 404 de uma API antiga, é "sem prévia". */
+    suspend fun linkPreview(url: String): LinkPreview? = try {
+        request<LinkPreview>("GET", listOf("link-preview"), query = mapOf("url" to url))
+    } catch (_: IOException) {
+        null
+    }
+    /** Página com o player do YouTube ou do Instagram, ou null quando a prévia não toca aqui. */
+    fun playerUrl(preview: LinkPreview): String? = preview.playerPath?.let(::mediaUrl)
+
     /** Resolve as URLs `/api/files/...`; as outras já são absolutas. */
     fun mediaUrl(url: String): String =
         if (url.startsWith("/api/")) "$base/${url.removePrefix("/api/")}" else url
@@ -346,7 +356,10 @@ class NoxxieApi(
             .apply { if (token != null) header("Authorization", "Bearer $token") }
             .build()
         return runInterruptible(Dispatchers.IO) {
-            http.newCall(request).execute().use { response ->
+            val call = http.newCall(request)
+            // 15 MB numa rede de celular não cabem no tempo das outras chamadas.
+            if ((body?.contentLength() ?: 0) > LARGE_BODY) call.timeout().timeout(5, TimeUnit.MINUTES)
+            call.execute().use { response ->
                 val text = response.body.string()
                 if (response.isSuccessful) return@use text
                 if (response.code == 401 && token != null) session.expired(token)
@@ -378,6 +391,7 @@ class NoxxieApi(
     companion object {
         const val DEFAULT_URL = "https://api.noxxie.io/api"
         private val JSON = "application/json".toMediaType()
+        private const val LARGE_BODY = 1024L * 1024
         private val EMPTY = ByteArray(0).toRequestBody()
     }
 }

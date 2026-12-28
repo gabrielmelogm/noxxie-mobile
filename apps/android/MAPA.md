@@ -13,16 +13,18 @@ O app Android é mais um cliente da mesma API: mesmas contas, servidores e canai
 | `NoxxieApi.kt` | Rotas HTTP, upload e erros | `apps/desktop/src/lib/api.ts`, `files.ts` |
 | `RealtimeProtocol.kt` | Eventos e comandos do WebSocket | `packages/shared/src/index.ts` |
 | `Realtime.kt` | Conexão, reconexão e retomada | `apps/desktop/src/lib/realtime.ts` |
+| `LinkPreview.kt` | Prévia de link: tipos, prazo da busca, player aceito e qual link do texto conta | |
+| `MediaUpload.kt` | Limites, avisos e textos do envio de mídias; HEIC e grade | |
 
 Ficaram de fora: `screen.*` (desenho na tela compartilhada) e `app.update` (versão do desktop), que
 chegam como `RealtimeEvent.Unknown`; e rotas que não são
 de cliente (`/releases/notify`, `/discord/callback`).
 
-`:app` é o aplicativo, em Jetpack Compose com Material 3, sem WebView: `data/` (estado, tempo real,
-login, chamada WebRTC, câmera) e `ui/` (telas). A versão de desenvolvimento tem um botão
+`:app` é o aplicativo, em Jetpack Compose com Material 3: `data/` (estado, tempo real,
+login, chamada WebRTC, câmera) e `ui/` (telas). Só o player de links usa WebView (`ui/LinkPreview.kt`). A versão de desenvolvimento tem um botão
 "Ver demonstração" no login, com dados de exemplo e sem rede.
 
-Gerar o APK: `JAVA_HOME=~/.local/jdk/jdk-21.0.13+9 ./gradlew :app:assembleDebug`
+Gerar o APK: `JAVA_HOME=~/.local/jdk/jdk-21.0.13.1+2 ./gradlew :app:assembleDebug`
 
 Publicar no Google Play: o workflow **Android (Google Play)**, disparado à mão no GitHub, gera o
 `.aab` assinado. Ele precisa de quatro segredos:
@@ -38,7 +40,7 @@ disparar. Na sua máquina, `./gradlew :app:bundleRelease` lê `NOXXIE_KEYSTORE` 
 `NOXXIE_KEYSTORE_PASSWORD`, `NOXXIE_KEY_ALIAS`, `NOXXIE_KEY_PASSWORD`, `NOXXIE_VERSION_CODE` e
 `NOXXIE_VERSION_NAME`; sem a chave, o arquivo sai sem assinatura.
 
-Testes do `:api`: `JAVA_HOME=~/.local/jdk/jdk-21.0.13+9 ./gradlew :api:test`
+Testes do `:api`: `JAVA_HOME=~/.local/jdk/jdk-21.0.13.1+2 ./gradlew :api:test`
 
 ## O que falta no backend
 
@@ -73,6 +75,16 @@ Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o sit
 - **Token:** cifrado com uma chave do Android Keystore e fora do backup (`Vault`, em `Prefs.kt`).
 - **Imagens:** Coil com GIF. As URLs `/api/files/...` passam por `mediaUrl()`, não exigem token e
   redirecionam para o bucket.
+- **Anexos:** `ui/MediaDrawer.kt` é a gaveta (recentes pelo `MediaStore`, galeria, câmera, documento e GIF);
+  `ui/Attachments.kt` tem a bandeja, o envio, a grade da conversa e a tela cheia, com Media3 nos vídeos.
+  Os rascunhos ficam num `ViewModel` da conversa e sobrevivem ao giro da tela. HEIC vira JPEG no aparelho
+  (até 4096 px) e o tamanho é conferido de novo. A API não manda capa nem duração de vídeo: o app lê as duas do arquivo.
+- **Permissão das fotos:** pedida ao abrir a gaveta. `READ_EXTERNAL_STORAGE` até o Android 12,
+  `READ_MEDIA_IMAGES` e `READ_MEDIA_VIDEO` no 13, e acesso parcial (`READ_MEDIA_VISUAL_USER_SELECTED`) no 14 ou
+  mais novo. Sem ela, só os recentes somem.
+- **Prévia de link:** a API monta e manda em `linkPreview`; o app nunca visita o link. `loading` com mais de
+  15 s e tipos desconhecidos aparecem sem prévia. O player é a página `/api/embed/...` da API num WebView, que
+  só abre esse endereço, manda o resto para o navegador e é destruído quando o cartão sai da tela.
 - **Voz:** WebRTC (`io.github.webrtc-sdk:android`) e serviço em primeiro plano com tipos `microphone` e `camera`.
 - **Visual:** telas do protótipo "Noxxie — telas do app" (aba Android, `android-m3.css`) com os tokens
   Volt Lime: marca `#D4F542`, fundo `#1A1A1A`, superfície `#1E1E1E`, Material 3 com Roboto. As peças
@@ -86,7 +98,7 @@ Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o sit
 |---|---|---|
 | Entrar | `googleConfig`, `googleLogin`, `discordAuthStart`, `discordLogin`, `discordConsent` | |
 | Servidores e canais | `servers`, `channels`, `reads`, `mutes` | `server.*`, `channel.*`, `channels.changed`, `read.updated` |
-| Conversa | `messages`, `sendMessage`, `editMessage`, `deleteMessage`, `react`, `pin`, `pins`, `markRead` | `message.*`, `typing` |
+| Conversa | `messages`, `sendMessage`, `linkPreview`, `editMessage`, `deleteMessage`, `react`, `pin`, `pins`, `markRead` | `message.*`, `typing` |
 | Anexos e GIFs | `uploadFile`, `files`, `deleteFile`, `gifs` | |
 | DMs e amigos | `dms`, `openDm`, `friends`, `addFriend`, `acceptFriend`, `removeFriend` | `dm.created`, `friends.changed`, `presence.updated` |
 | Perfil | `profile`, `activities`, `updateProfile`, `uploadAvatar`, `removeAvatar`, `discord`, `updateDiscord` | `user.updated`, `activity.updated` |
@@ -128,12 +140,15 @@ As chamadas são ponto a ponto: uma `PeerConnection` por pessoa, com 8 por sala 
 2. **Enviar a tela do celular:** hoje o app só recebe a tela dos outros.
 3. **Inglês e espanhol:** a escolha de idioma vale para a conta, mas os textos do app estão em pt-BR.
 4. **Testes em aparelhos reais:** login do Discord (o do Google já funcionou), chamada em redes diferentes (TURN),
-   Bluetooth e recorte de pessoa no fundo da câmera.
+   Bluetooth, recorte de pessoa no fundo da câmera, gaveta de anexos em cada faixa de permissão, app de câmera,
+   HEIC e o player de links.
 
 Chamada direta entre duas pessoas não existe na API: só em salas de servidores.
 
 ## Antes de publicar
 
 - O repositório do Noxxie não tem licença. Combine com o autor o uso do nome, da marca e da API de produção.
+- O Google Play exige uma declaração para `READ_MEDIA_IMAGES` e `READ_MEDIA_VIDEO` (Play Console, "Permissões de
+  fotos e vídeos"): explique os recentes da gaveta de anexos. Sem aprovação, a versão é recusada.
 - Para desenvolver, suba a API local (`npm run services:up` no Noxxie) e passe outra `baseUrl` ao `NoxxieApi`.
   No emulador, o computador é `10.0.2.2`.
