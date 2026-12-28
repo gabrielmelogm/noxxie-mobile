@@ -96,6 +96,10 @@ object Demo {
         msg("c2", ana, 14, previews[1].url) { copy(linkPreview = previews[1]) },
         msg("c2", elisa, 12, previews[2].url) { copy(linkPreview = previews[2]) },
         msg("c2", felipe, 10, "A pauta: ${previews[3].url}") { copy(linkPreview = previews[3]) },
+        msg("c2", bruno, 8, "Vejam o que decidiram\n\n↪ Mensagem encaminhada:\nFechamos a paleta nova.") {
+            copy(forwarded = ForwardedMessage("Vejam o que decidiram", "Fechamos a paleta nova.", author = ana, sentAt = ago(200), origin = ForwardOrigin("private"),
+                attachments = listOf(Attachment("a9", "paleta.png", "", deleted = true))))
+        },
         msg("c2", diego, 4, "Alguém sabe se a reunião de sexta foi mantida?"),
         msg("d1", ana, 1460, "Oi! Você vai conseguir apresentar as telas novas amanhã?"),
         msg("d1", levi, 1450, "Vou sim. Só falta fechar a parte de convites."),
@@ -141,13 +145,14 @@ object Demo {
         val input = request.body?.let { body -> runCatching { NoxxieJson.parseToJsonElement(Buffer().also(body::writeTo).readUtf8()) as JsonObject }.getOrNull() }
         fun field(name: String) = (input?.get(name) as? JsonPrimitive)?.contentOrNull ?: request.url.queryParameter(name)
         val files = (input?.get("files") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-        val body = answer(request.method, path, ::field, request.url.queryParameter("q").orEmpty(), files, request.body?.contentLength() ?: 0)
+        val forward = input?.takeIf { path.last() == "forward" }?.let { NoxxieJson.decodeFromJsonElement(ForwardRequest.serializer(), it) }
+        val body = answer(request.method, path, ::field, request.url.queryParameter("q").orEmpty(), files, request.body?.contentLength() ?: 0, forward)
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(if (body == null) 404 else 200).message("")
             .body((body ?: """{"error":"Não disponível na demonstração."}""").toResponseBody("application/json".toMediaType())).build()
     }
 
     @Synchronized
-    private fun answer(method: String, path: List<String>, field: (String) -> String?, q: String, files: List<String>, size: Long): String? {
+    private fun answer(method: String, path: List<String>, field: (String) -> String?, q: String, files: List<String>, size: Long, forward: ForwardRequest? = null): String? {
         val route = "$method ${path.joinToString("/") { if (it.matches(Regex("[a-z-]+"))) it else "*" }}"
         val id = path.getOrElse(1) { "" }
         fun message(change: (ChatMessage) -> ChatMessage): ChatMessage {
@@ -186,7 +191,15 @@ object Demo {
                 copy(clientId = field("clientId")!!, attachments = files.mapNotNull(uploads::get).map { Attachment(it.id, it.name, it.url, it.size, it.contentType, it.width, it.height) },
                     linkPreview = LinkPreview.firstLink(content)?.takeIf { field("linkPreview") != "false" }?.let(::preview))
             }.also { messages += it }.let { json(it) }
-            "PATCH channels/*/messages/*" -> json(message { it.copy(content = field("content")!!, editedAt = ago(0)) })
+            "PATCH channels/*/messages/*" -> json(message { it.copy(content = field("content")!!, editedAt = ago(0), forwarded = it.forwarded?.copy(comment = field("content")!!)) })
+            "POST channels/*/messages/*/forward" -> json(ForwardResults(forward?.destinations.orEmpty().map { target ->
+                val source = messages.first { it.id == path[3] }
+                val comment = forward?.comment.orEmpty()
+                val from = channels.firstOrNull { it.id == id }
+                val copy = source.forwarded?.copy(comment = comment) ?: ForwardedMessage(comment, source.content, source.mentions, source.attachments, source.author, source.createdAt,
+                    origin = if (from == null) ForwardOrigin("direct", id, messageId = source.id) else ForwardOrigin("channel", id, from.name, "s1", "Estúdio Norte", source.id))
+                ForwardResult(target.channelId, msg(target.channelId, levi, 0, comment.ifEmpty { "↪ Mensagem encaminhada" }) { copy(clientId = target.clientId, forwarded = copy) }.also { messages += it })
+            }))
             "DELETE channels/*/messages/*" -> { messages.removeAll { it.id == path[3] }; "" }
             "POST channels/*/messages/*/report", "POST users/*/report" -> ""
             "GET blocks" -> json(blocked)

@@ -14,6 +14,7 @@ O app Android é mais um cliente da mesma API: mesmas contas, servidores e canai
 | `RealtimeProtocol.kt` | Eventos e comandos do WebSocket | `packages/shared/src/index.ts` |
 | `Realtime.kt` | Conexão, reconexão e retomada | `apps/desktop/src/lib/realtime.ts` |
 | `LinkPreview.kt` | Prévia de link: tipos, prazo da busca, player aceito e qual link do texto conta | |
+| `Forward.kt` | Mensagem encaminhada: origem, destinos e ids do envio | `packages/shared/src/index.ts` |
 | `MediaUpload.kt` | Limites, avisos e textos do envio de mídias; HEIC e grade | |
 
 Ficaram de fora: `screen.*` (desenho na tela compartilhada) e `app.update` (versão do desktop), que
@@ -98,7 +99,7 @@ Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o sit
 |---|---|---|
 | Entrar | `googleConfig`, `googleLogin`, `discordAuthStart`, `discordLogin`, `discordConsent` | |
 | Servidores e canais | `servers`, `channels`, `reads`, `mutes` | `server.*`, `channel.*`, `channels.changed`, `read.updated` |
-| Conversa | `messages`, `sendMessage`, `linkPreview`, `editMessage`, `deleteMessage`, `react`, `pin`, `pins`, `markRead` | `message.*`, `typing` |
+| Conversa | `messages`, `sendMessage`, `forwardMessage`, `linkPreview`, `editMessage`, `deleteMessage`, `react`, `pin`, `pins`, `markRead` | `message.*`, `typing` |
 | Anexos e GIFs | `uploadFile`, `files`, `deleteFile`, `gifs` | |
 | DMs e amigos | `dms`, `openDm`, `friends`, `addFriend`, `acceptFriend`, `removeFriend` | `dm.created`, `friends.changed`, `presence.updated` |
 | Perfil | `profile`, `activities`, `updateProfile`, `uploadAvatar`, `removeAvatar`, `discord`, `updateDiscord` | `user.updated`, `activity.updated` |

@@ -187,6 +187,9 @@ class NoxxieApi(
     /** Repetir com o mesmo `clientId` devolve a mesma mensagem: é seguro tentar de novo. */
     suspend fun sendMessage(channelId: String, message: NewMessage): ChatMessage =
         send("POST", message, "channels", channelId, "messages")
+    /** Copia a mensagem para outros canais e conversas; cada destino responde por si. */
+    suspend fun forwardMessage(channelId: String, messageId: String, request: ForwardRequest): List<ForwardResult> =
+        send<ForwardRequest, ForwardResults>("POST", request, "channels", channelId, "messages", messageId, "forward").results
     suspend fun editMessage(channelId: String, messageId: String, content: String): ChatMessage =
         send("PATCH", json { put("content", content) }, "channels", channelId, "messages", messageId)
     suspend fun deleteMessage(channelId: String, messageId: String): Unit =
