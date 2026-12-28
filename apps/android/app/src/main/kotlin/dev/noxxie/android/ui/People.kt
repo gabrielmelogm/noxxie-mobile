@@ -331,7 +331,7 @@ fun ProfileScreen(userId: String, serverId: String?) {
                 }
                 Group("Sobre mim") { Text(data.user.bio.ifEmpty { "Ainda não escreveu nada por aqui." }, Modifier.padding(16.dp), if (data.user.bio.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface) }
                 Group("Membro desde") { Text(longDate(data.memberSince), Modifier.padding(16.dp)) }
-                if (server != null && member != null) ManageRoles(server, member)
+                if (server != null && member != null) { TimeoutProfile(server, member); ManageRoles(server, member) }
                 if (data.mutualServers.isNotEmpty() && !mine) Group("Servidores em comum · ${data.mutualServers.size}") {
                     data.mutualServers.forEach { Item(it.name, it.roles.filter { r -> !r.everyone }.joinToString { r -> r.name }.ifEmpty { null }, leading = { ServerIcon(it.name, it.icon, 40.dp) }) { nav.navigate(ServerHome(it.id)) } }
                 }

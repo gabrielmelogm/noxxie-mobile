@@ -75,6 +75,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class ServerRoles(val server: String)
 @Serializable data class RoleEditor(val server: String, val role: String)
 @Serializable data class ServerBans(val server: String)
+@Serializable data class ServerModeration(val server: String)
 @Serializable data class ServerInvites(val server: String)
 @Serializable data class ServerDiscord(val server: String)
 @Serializable object Settings
@@ -257,6 +258,7 @@ private fun Screens() = NavHost(
     composable<ServerRoles> { ServerRolesScreen(it.toRoute<ServerRoles>().server) }
     composable<RoleEditor> { it.toRoute<RoleEditor>().run { RoleEditorScreen(server, role) } }
     composable<ServerBans> { ServerBansScreen(it.toRoute<ServerBans>().server) }
+    composable<ServerModeration> { ServerModerationScreen(it.toRoute<ServerModeration>().server) }
     composable<ServerInvites> { ServerInvitesScreen(it.toRoute<ServerInvites>().server) }
     composable<ServerDiscord> { ServerDiscordScreen(it.toRoute<ServerDiscord>().server) }
     composable<Settings> { SettingsScreen() }
@@ -321,7 +323,7 @@ fun rememberJoinCall(): (Channel) -> Unit {
     val join = rememberPermission(Manifest.permission.RECORD_AUDIO, "Permita o microfone nas configurações do Android para entrar na sala.") {
         target?.let { store.call.join(it); nav.navigate(CallRoute) { launchSingleTop = true } }
     }
-    return { target = it; join() }
+    return { if (!store.moderation.refusesVoice(it)) { target = it; join() } }
 }
 
 @Composable

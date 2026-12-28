@@ -45,7 +45,7 @@ object Demo {
         Channel("v3", "s1", "Bate-papo", ChannelType.VOICE),
     )
     private val roles = listOf(
-        Role("r1", "Coordenação", 0xD4F542, 3, 2047), Role("r2", "Design", 0x5DD38E, 2, 136),
+        Role("r1", "Coordenação", 0xD4F542, 3, 4095), Role("r2", "Design", 0x5DD38E, 2, 136),
         Role("r3", "Código", 0xF0B232, 1, 8), Role("s1", "@everyone", null, 0, 8, true),
     )
     private val members = listOf(
@@ -56,6 +56,11 @@ object Demo {
         ServerMember(diego, false, listOf("r3"), PresenceStatus.DND, ago(290_000)),
         ServerMember(elisa, false, emptyList(), PresenceStatus.ONLINE, ago(200_000)),
         ServerMember(felipe, false, emptyList(), PresenceStatus.OFFLINE, ago(100_000)),
+    )
+    private var filter = ServerFilter(true, listOf("otário", "spoiler"), listOf("site-falso.com"), listOf("r1"), emptyList())
+    private var timeouts = ServerTimeouts(
+        listOf(ServerTimeout("t1", felipe, ana, "Insistiu em propaganda no geral", 86_400, ago(300), ago(300 - 1440))),
+        listOf(ServerTimeout("t0", diego, levi, "Spam", 3_600, ago(9000), ago(8940))),
     )
     private var nextId = 1000L
     private var blocked = emptyList<BlockedPerson>()
@@ -140,6 +145,7 @@ object Demo {
         val path = request.url.encodedPath.removePrefix("/api/").split('/')
         val input = request.body?.let { body -> runCatching { NoxxieJson.parseToJsonElement(Buffer().also(body::writeTo).readUtf8()) as JsonObject }.getOrNull() }
         fun field(name: String) = (input?.get(name) as? JsonPrimitive)?.contentOrNull ?: request.url.queryParameter(name)
+        if (request.method == "PUT" && path.last() == "filter" && input != null) filter = NoxxieJson.decodeFromJsonElement(ServerFilter.serializer(), input)
         val files = (input?.get("files") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
         val body = answer(request.method, path, ::field, request.url.queryParameter("q").orEmpty(), files, request.body?.contentLength() ?: 0)
         Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(if (body == null) 404 else 200).message("")
@@ -172,6 +178,23 @@ object Demo {
             "GET servers/*/roles" -> json(roles)
             "POST servers/*/roles" -> json(Role("r${nextId++}", "novo cargo", null, 1, 0))
             "PATCH servers/*/roles/*" -> json(roles.first { it.id == path[3] }.let { it.copy(name = field("name") ?: it.name, color = field("color")?.toInt() ?: it.color, permissions = field("permissions")?.toLong() ?: it.permissions) })
+            "GET servers/*/filter", "PUT servers/*/filter" -> json(filter)
+            "POST servers/*/filter/test" -> field("content").orEmpty().lowercase().let { text ->
+                """{"matches":${json(filter.words.filter { it in text }.map { FilterMatch(FilterKind.WORD, it) } + filter.links.filter { it in text }.map { FilterMatch(FilterKind.LINK, it) })}}"""
+            }
+            "GET me/timeouts" -> "[]"
+            "GET servers/*/timeouts" -> json(timeouts)
+            "PUT servers/*/timeouts/*" -> {
+                val seconds = field("durationSeconds")!!.toInt()
+                val given = ServerTimeout("t${nextId++}", everybody.first { it.id == path[3] }, levi, field("reason")!!, seconds, ago(0), Instant.now().plusSeconds(seconds.toLong()).toString())
+                timeouts = timeouts.copy(active = listOf(given) + timeouts.active)
+                json(OwnTimeout(id, "Estúdio Norte", given.reason, given.createdAt, given.expiresAt))
+            }
+            "DELETE servers/*/timeouts/*" -> {
+                val (ended, active) = timeouts.active.partition { it.user.id == path[3] }
+                timeouts = ServerTimeouts(active, ended.map { it.copy(endedAt = ago(0), endedBy = levi) } + timeouts.history)
+                ""
+            }
             "GET servers/*/bans" -> json(listOf(Ban(user("u20", "Rafael Couto"), "Spam no chat", ago(9000))))
             "GET servers/*/invite" -> json(invite())
             "GET servers/*/invites" -> json(listOf(

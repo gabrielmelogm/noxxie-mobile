@@ -14,6 +14,7 @@ O app Android é mais um cliente da mesma API: mesmas contas, servidores e canai
 | `RealtimeProtocol.kt` | Eventos e comandos do WebSocket | `packages/shared/src/index.ts` |
 | `Realtime.kt` | Conexão, reconexão e retomada | `apps/desktop/src/lib/realtime.ts` |
 | `LinkPreview.kt` | Prévia de link: tipos, prazo da busca, player aceito e qual link do texto conta | |
+| `Moderation.kt` | Filtro de palavras do servidor e castigos: tipos, prazos e textos | `packages/shared/src/index.ts` |
 | `MediaUpload.kt` | Limites, avisos e textos do envio de mídias; HEIC e grade | |
 
 Ficaram de fora: `screen.*` (desenho na tela compartilhada) e `app.update` (versão do desktop), que
@@ -106,6 +107,7 @@ Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o sit
 | Convite | `previewInvite`, `joinInvite`, `shareInvite` | |
 | Sala de voz | `voiceConfig`, `voiceMute`, `voiceMove`, `voiceDisconnect` | `voice.*` |
 | Administração | membros, cargos, banimentos, convites, acesso a canais | `member.*`, `roles.updated` |
+| Moderação e castigos | `filter`, `saveFilter`, `testFilter`, `timeouts`, `giveTimeout`, `endTimeout`, `ownTimeouts` | `timeout.updated`, `timeouts.changed` |
 | Configurações | `exportData`, `deleteAccount`, `logout`, `discord*` | `discord.*` |
 
 ## Regras que o app precisa respeitar

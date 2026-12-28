@@ -69,6 +69,7 @@ import androidx.emoji2.emojipicker.EmojiPickerView
 import coil3.compose.AsyncImage
 import dev.noxxie.android.data.ChatItem
 import dev.noxxie.android.data.Delivery
+import dev.noxxie.android.data.RefusedText
 import dev.noxxie.android.data.describe
 import dev.noxxie.api.*
 import java.time.Duration
@@ -94,6 +95,9 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
     val log = store.chats[channelId]
     val list = rememberLazyListState()
     val join = rememberJoinCall()
+    // De castigo neste servidor: dá para ler, não para escrever nem reagir.
+    val mine = store.moderation.mine(serverId)
+    LoadTimeouts(serverId)
 
     var reply by remember { mutableStateOf<ChatMessage?>(null) }
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
@@ -180,7 +184,7 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
                             else MessageRow(
                                 item, serverId, grouped = !newDay && !startsUnread && !store.isBlocked(item.message.author.id) && follows(older, item.message), highlighted = highlighted == item.message.id,
                                 onHold = { if (item.delivery == Delivery.SENT) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); acting = item.message } },
-                                onReply = { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate); reply = item.message; editing = null },
+                                onReply = { if (mine == null) { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate); reply = item.message; editing = null } },
                                 onJump = { id -> scope.launch { jump(id) } },
                                 onReact = { reacting = item.message },
                             )
@@ -211,7 +215,8 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
             Text(store.typing[channelId]?.let { buildAnnotatedString { withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)) { append(it.name) }; append(" está digitando…") } } ?: AnnotatedString(""), Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(28.dp, 2.dp), noxxie.subtle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (channel?.readOnly == true) Text("Importando o histórico do Discord. Dá para escrever quando terminar.", Modifier.fillMaxWidth().background(noxxie.warningSoft).padding(16.dp), noxxie.warningText)
             else if (person != null && store.isBlocked(person.id)) BlockedNotice(person)
-            else if (channel != null) Composer(channel, person, reply, editing, { reply = null }, { editing = null })
+            else if (mine != null) TimedOutNotice(mine)
+            else if (channel != null) Composer(channel, person, reply, editing, { reply = null }, { editing = null }, { reply = it }, { editing = it })
         }
     }
 
@@ -269,6 +274,7 @@ private fun MessageRow(item: ChatItem, serverId: String?, grouped: Boolean, high
     val nav = LocalNav.current
     val message = item.message
     val sent = item.delivery == Delivery.SENT
+    val punished = store.moderation.mine(serverId) != null
     val mentioned = message.mentions.any { it.id == store.me?.id } || "<@everyone>" in message.content
     var drag by remember { mutableFloatStateOf(0f) }
     val offset by animateFloatAsState(drag, label = "resposta")
@@ -299,6 +305,7 @@ private fun MessageRow(item: ChatItem, serverId: String?, grouped: Boolean, high
                 if (!grouped) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (message.author.removed) "Usuário removido" else message.author.name, Modifier.weight(1f, false), memberColor(serverId, message.author.id), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if ((if (message.author.id == store.me?.id) store.me ?: message.author else message.author).showsProBadge(ProBadgePlace.MESSAGES)) ProBadge(9.sp)
+                    TimeoutPill(message.author.id, serverId)
                     Text(clock(message.createdAt), color = noxxie.subtle, style = MaterialTheme.typography.labelSmall)
                     if (message.pinnedAt != null) Icon(Icons.Rounded.PushPin, "Fixada", Modifier.size(14.dp), noxxie.subtle)
                 }
@@ -313,15 +320,15 @@ private fun MessageRow(item: ChatItem, serverId: String?, grouped: Boolean, high
                         Row(
                             Modifier.clip(CircleShape).background(if (mine) noxxie.brandSoft else MaterialTheme.colorScheme.surfaceContainerHigh)
                                 .then(if (mine) Modifier.border(1.dp, noxxie.brandText, CircleShape) else Modifier)
-                                .clickable(onClickLabel = if (mine) "Remover sua reação" else "Reagir também") { store.react(message, reaction.emoji) }.heightIn(min = 34.dp).padding(horizontal = 12.dp),
+                                .clickable(mine || !punished, onClickLabel = if (mine) "Remover sua reação" else "Reagir também") { store.react(message, reaction.emoji) }.heightIn(min = 34.dp).padding(horizontal = 12.dp),
                             Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
                         ) { Text(reaction.emoji); Text("${reaction.count}", style = MaterialTheme.typography.labelMedium, color = if (mine) noxxie.brandText else MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
-                    Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onReact).size(44.dp, 34.dp), Alignment.Center) { Icon(Icons.Rounded.AddReaction, "Adicionar reação", Modifier.size(18.dp), noxxie.subtle) }
+                    if (!punished) Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable(onClick = onReact).size(44.dp, 34.dp), Alignment.Center) { Icon(Icons.Rounded.AddReaction, "Adicionar reação", Modifier.size(18.dp), noxxie.subtle) }
                 }
                 if (item.delivery == Delivery.FAILED) Row(Modifier.clipRow().clickable { item.draft?.let { store.deliver(message.channelId, it) } }.padding(vertical = 6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(16.dp), MaterialTheme.colorScheme.error)
-                    Text("Não foi enviada. Toque para tentar de novo.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text(listOfNotNull("Não foi enviada.", item.refused?.why(store.server(serverId)?.name.orEmpty()), "Toque para tentar de novo.").joinToString(" "), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -364,7 +371,7 @@ private fun InviteCard(code: String) {
 // ---- Escrever ----
 
 @Composable
-private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editing: ChatMessage?, onReplyDone: () -> Unit, onEditDone: () -> Unit) {
+private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editing: ChatMessage?, onReplyDone: () -> Unit, onEditDone: () -> Unit, onReplyBack: (ChatMessage) -> Unit, onEditBack: (ChatMessage) -> Unit) {
     val store = LocalStore.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -395,15 +402,39 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
     // O link de que a pessoa tirou a prévia. Trocar o link traz a prévia de volta.
     var bare by rememberSaveable(channel.id) { mutableStateOf<String?>(null) }
 
+    // O texto que o filtro do servidor recusou volta para o campo, se a pessoa não começou outro.
+    var refusal by remember(channel.id) { mutableStateOf<RefusedText?>(null) }
+    // O aviso é da mensagem nova ou da edição que voltou, não de outra que a pessoa abriu depois.
+    val warning = refusal?.takeIf { it.message.id == editing?.id || (!it.edit && editing == null) }
+    val refused = store.moderation.refused?.takeIf { it.message.channelId == channel.id }
+    LaunchedEffect(refused) {
+        if (refused == null) return@LaunchedEffect
+        store.moderation.refused = null
+        if (text.text.isNotBlank() || files.isNotEmpty() || editing != null) {
+            if (refused.edit) store.notify("Não salvamos a edição: foi recusada pelas regras do servidor. ${refused.match.why(store.server(channel.serverId)?.name.orEmpty())}")
+            return@LaunchedEffect
+        }
+        val message = refused.message
+        refusal = refused
+        if (refused.edit) return@LaunchedEffect onEditBack(message)
+        store.takeBack(message)
+        val shown = mentionText(message.content, people)
+        text = TextFieldValue(shown, TextRange(shown.length))
+        tray.restore(store, message.attachments.map { CloudFile(it.id, it.filename, it.url, it.size, it.contentType.orEmpty(), it.width, it.height, message.createdAt) })
+        if (!refused.linkPreview) bare = LinkPreview.firstLink(shown)
+        if (reply == null) message.replyTo?.let { quoted -> store.chats[channel.id]?.items?.firstOrNull { it.message.id == quoted.id }?.let { onReplyBack(it.message) } }
+    }
+
     val body = text.text.trim()
     val ready = files.all { it.ready != null }
     val canSend = (body.isNotEmpty() || (editing == null && files.isNotEmpty())) && ready && body.length <= MAX_TEXT
     fun send() {
         if (!canSend) return
         val encoded = encodeMentions(body, people, everyone)
-        if (editing != null) { if (encoded != editing.content) store.editMessage(editing, encoded); onEditDone() }
+        if (editing != null) { if (encoded != editing.content || warning != null) store.editMessage(editing, encoded); onEditDone() }
         else { store.send(channel.id, encoded, files = files.mapNotNull { it.ready }, replyTo = reply, linkPreview = link == null || bare != link); tray.clear(); bare = null; onReplyDone() }
         text = TextFieldValue()
+        refusal = null
     }
     fun insert(part: String) { text = TextFieldValue(text.text.replaceRange(text.selection.min, text.selection.max, part), TextRange(text.selection.min + part.length)) }
 
@@ -422,10 +453,11 @@ private fun Composer(channel: Channel, person: User?, reply: ChatMessage?, editi
                     }
                 }
             }
+            warning?.let { RefusedNotice(it.match, store.server(channel.serverId)?.name.orEmpty(), editing != null) }
             if (reply != null || editing != null) Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (editing != null) Icons.Rounded.Edit else Icons.AutoMirrored.Rounded.Reply, null, Modifier.size(18.dp), noxxie.brandText)
                 Text(if (editing != null) "Editando mensagem" else "Respondendo a ${reply?.author?.name}", Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                IconButton({ if (editing != null) { text = TextFieldValue(); onEditDone() } else onReplyDone() }) { Icon(Icons.Rounded.Close, "Cancelar") }
+                IconButton({ if (editing != null) { text = TextFieldValue(); refusal = null; onEditDone() } else onReplyDone() }) { Icon(Icons.Rounded.Close, "Cancelar") }
             }
             if (link != null && bare == link) LinkDraftRemoved { bare = null } else preview?.let { LinkDraft(it) { bare = link } }
             if (files.isNotEmpty() && editing == null) DraftRow(tray)
@@ -473,18 +505,19 @@ private fun MessageSheet(message: ChatMessage, serverId: String?, onDismiss: () 
     val store = LocalStore.current
     val context = LocalContext.current
     val mine = message.author.id == store.me?.id
+    val punished = store.moderation.mine(serverId) != null
     fun close(then: () -> Unit) { onDismiss(); then() }
     ModalBottomSheet(onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
-            Row(Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 12.dp), Arrangement.SpaceBetween) {
+            if (!punished) Row(Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 12.dp), Arrangement.SpaceBetween) {
                 listOf("👍", "❤️", "😂", "🎉", "👀").forEach { emoji ->
                     Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable(onClickLabel = "Reagir") { close { store.react(message, emoji) } }, Alignment.Center) { Text(emoji, style = MaterialTheme.typography.headlineSmall) }
                 }
                 Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { close(onMoreEmoji) }, Alignment.Center) { Icon(Icons.Rounded.Add, "Mais emojis") }
             }
-            Item("Responder", icon = Icons.AutoMirrored.Rounded.Reply) { close(onReply) }
+            if (!punished) Item("Responder", icon = Icons.AutoMirrored.Rounded.Reply) { close(onReply) }
             if (message.content.isNotEmpty()) Item("Copiar texto", icon = Icons.Rounded.ContentCopy) { close { copy(context, mentionText(message.content, message.mentions)) } }
-            if (mine && message.content.isNotEmpty()) Item("Editar mensagem", icon = Icons.Rounded.Edit) { close(onEdit) }
+            if (mine && !punished && message.content.isNotEmpty()) Item("Editar mensagem", icon = Icons.Rounded.Edit) { close(onEdit) }
             if (serverId == null || store.can(serverId, Permission.PIN_MESSAGES)) Item(if (message.pinnedAt == null) "Fixar mensagem" else "Desafixar mensagem", icon = Icons.Rounded.PushPin) { close { store.pin(message) } }
             if (mine || (serverId != null && store.can(serverId, Permission.MANAGE_MESSAGES))) Item("Excluir mensagem", icon = Icons.Rounded.Delete, danger = true) { close(onDelete) }
             if (message.discordId == null && message.author.reportable(store.me)) Item("Denunciar mensagem", icon = Icons.Rounded.Flag, danger = true) { close(onReport) }

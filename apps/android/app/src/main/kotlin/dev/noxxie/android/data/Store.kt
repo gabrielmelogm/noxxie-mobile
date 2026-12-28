@@ -34,7 +34,7 @@ import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 
 enum class Delivery { SENT, SENDING, FAILED }
-data class ChatItem(val message: ChatMessage, val delivery: Delivery = Delivery.SENT, val draft: NewMessage? = null)
+data class ChatItem(val message: ChatMessage, val delivery: Delivery = Delivery.SENT, val draft: NewMessage? = null, /** O que o filtro do servidor recusou. */ val refused: FilterMatch? = null)
 data class ChatLog(val items: List<ChatItem> = emptyList(), val hasMore: Boolean = false, val loaded: Boolean = false)
 data class Ring(
     val caller: User, val serverId: String, val serverName: String, val channelId: String, val channelName: String,
@@ -84,6 +84,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     val typing = mutableStateMapOf<String, User>()
     val activities = mutableStateMapOf<String, Activity>()
     val call = Call(context, this, scope)
+    val moderation = Moderation(this, scope)
     /** O app está na tela. */
     var foreground by mutableStateOf(false)
     private val typingJobs = mutableMapOf<String, Job>()
@@ -117,6 +118,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     private fun reset() {
         call.end()
+        moderation.reset()
         me = null; servers = null; dms = null; friends = null; blocked = emptyList(); ring = null; online = false
         listOf(channels, members, roles, voice, chats, unread, typing, activities).forEach { it.clear() }
         watched = null; openChannel = null; pushedRing = null; pushed = false
@@ -260,6 +262,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             async { loadDms() },
             async { friends = api.friends() },
             async { refreshBlocks() },
+            async { moderation.loadOwn() },
             async { api.reads().let { all -> unread.clear(); all.forEach { unread[it.channelId] = it } } },
             async { activities.clear(); activities.putAll(api.activities()) },
         ).awaitAll()
@@ -332,6 +335,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     private suspend fun receive(event: RealtimeEvent) {
         call.receive(event)
+        moderation.receive(event)
         when (event) {
             is RealtimeEvent.Ready -> {
                 if (status != PresenceStatus.ONLINE) realtime.send(RealtimeCommand.SetPresence(status))
@@ -533,7 +537,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             val log = chats[channelId] ?: return
             chats[channelId] = log.copy(items = log.items.map { if (it.message.clientId == draft.clientId) change(it) else it })
         }
-        mark { it.copy(delivery = Delivery.SENDING) }
+        mark { it.copy(delivery = Delivery.SENDING, refused = null) }
         scope.launch {
             try {
                 val sent = api.sendMessage(channelId, draft)
@@ -542,8 +546,14 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                mark { it.copy(delivery = Delivery.FAILED) }
-                notify(describe(error))
+                val refusal = (error as? ApiException)?.refusal
+                val match = (refusal as? Refusal.Filter)?.match
+                mark { it.copy(delivery = Delivery.FAILED, refused = match) }
+                // O texto volta para o campo, com o motivo; se não couber, a mensagem fica na lista com ele.
+                if (match != null) chats[channelId]?.items?.firstOrNull { it.message.clientId == draft.clientId }
+                    ?.let { moderation.refused = RefusedText(it.message, match, false, draft.linkPreview) }
+                else notify(describe(error))
+                if (refusal is Refusal.TimedOut) moderation.timedOut()
             }
         }
     }
@@ -566,9 +576,17 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     }
 
     fun editMessage(message: ChatMessage, text: String) = act {
-        val updated = api.editMessage(message.channelId, message.id, text)
-        edit(message.channelId, message.id) { updated }
+        try {
+            val updated = api.editMessage(message.channelId, message.id, text)
+            edit(message.channelId, message.id) { updated }
+        } catch (error: ApiException) {
+            val refusal = error.refusal as? Refusal.Filter ?: throw error
+            moderation.refused = RefusedText(message.copy(content = text), refusal.match, true)
+        }
     }
+
+    /** Tira da lista a mensagem recusada que voltou para o campo. */
+    fun takeBack(message: ChatMessage) = dropMessage(message.channelId, message.id)
 
     fun mute(channel: Channel, duration: MuteDuration?) = act {
         val server = channel.serverId ?: return@act

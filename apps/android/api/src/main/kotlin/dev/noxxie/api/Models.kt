@@ -128,6 +128,8 @@ enum class Permission(val bit: Long) {
     CALL_MEMBERS(256),
     MUTE_MEMBERS(512),
     MOVE_MEMBERS(1024),
+    /** Dar castigo: impedir alguém de falar por um tempo. */
+    TIMEOUT_MEMBERS(2048),
 }
 
 @Serializable
