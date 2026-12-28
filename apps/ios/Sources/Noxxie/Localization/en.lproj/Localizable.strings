@@ -467,6 +467,73 @@
 "Enviar sem a prévia" = "Send without the preview";
 "Sem prévia, vai só o link" = "No preview, just the link";
 
+/* Chat scrolling and search */
+"Ir para o final" = "Go to the end";
+"Marcar lida" = "Mark as read";
+"%lld novas mensagens" = "%lld new messages";
+"100+ novas mensagens" = "100+ new messages";
+"%@ desde %@" = "%@ since %@";
+"Marcadas como lidas." = "Marked as read.";
+"Buscar mensagens" = "Search messages";
+"Buscar em tudo" = "Search everything";
+"Tudo" = "All";
+"Conversas diretas" = "Direct messages";
+"Conversa direta" = "Direct message";
+"Nada encontrado para essa busca." = "Nothing found for that search.";
+"Conversas diretas aparecem só para quem participa delas." = "Direct messages only show up for the people in them.";
+"Mais conversas diretas" = "More direct messages";
+"Mais mensagens dos servidores" = "More server messages";
+"Busque uma palavra nas suas conversas e nos seus servidores." = "Search for a word in your conversations and servers.";
+
+/* Categorias de canais */
+"Sem canais. Em Editar ordem, arraste um canal para cá." = "No channels. In Edit order, drag a channel here.";
+"Sem canais." = "No channels.";
+"Recolhida" = "Collapsed";
+"Expandida" = "Expanded";
+"Categoria privada" = "Private category";
+"%lld canal" = "%lld channel";
+"%lld canais" = "%lld channels";
+"Mover para cima" = "Move up";
+"Mover para baixo" = "Move down";
+"Arraste as alças para mudar a ordem. Uma categoria leva os canais junto. Todo mundo vê a nova ordem." = "Drag the handles to change the order. A category takes its channels along. Everyone sees the new order.";
+"Opções da categoria %@" = "Options for category %@";
+"Opções do servidor" = "Server options";
+"Criar categoria" = "Create category";
+"Editar categoria" = "Edit category";
+"Agrupa canais de texto e de voz" = "Groups text and voice channels";
+"Editar ordem e categorias" = "Edit order and categories";
+"Arrastar canais, renomear ou excluir categorias" = "Drag channels, rename or delete categories";
+"Editar ordem" = "Edit order";
+"Ordem salva. Todo mundo vê os canais nessa ordem, no computador e no celular." = "Order saved. Everyone sees the channels in this order, on desktop and mobile.";
+"Editar nome e acesso" = "Edit name and access";
+"Renomear ou deixar privada" = "Rename or make it private";
+"Excluir categoria" = "Delete category";
+"Escolha o que fazer com os canais" = "Choose what happens to the channels";
+"privada" = "private";
+"Nome da categoria" = "Category name";
+"Ex.: Projetos" = "E.g. Projects";
+"Aparece como título acima dos canais dela. Até 40 caracteres." = "Shown as a title above its channels. Up to 40 characters.";
+"Os canais desta categoria passam a seguir este acesso." = "The channels in this category will follow this access.";
+"Salvar alterações" = "Save changes";
+"Criar categoria privada" = "Create private category";
+"Só os cargos e pessoas que você escolher. Os canais dela seguem esse acesso." = "Only the roles and people you choose. Its channels follow that access.";
+"Cargos com acesso" = "Roles with access";
+"Pessoas com acesso" = "People with access";
+"Buscar pessoas" = "Search people";
+"Ninguém com esse nome." = "Nobody with that name.";
+"Dono do servidor · sempre tem acesso" = "Server owner · always has access";
+"Você sempre tem acesso" = "You always have access";
+"Busque pelo nome para ver mais pessoas." = "Search by name to see more people.";
+"%lld pessoa vai ver esta categoria e os canais dela." = "%lld person will see this category and its channels.";
+"%lld pessoas vão ver esta categoria e os canais dela." = "%lld people will see this category and its channels.";
+"Excluir %@?" = "Delete %@?";
+"Excluir só a categoria" = "Delete only the category";
+"Os canais ficam sem categoria, no topo da lista, na mesma ordem." = "The channels stay without a category, at the top of the list, in the same order.";
+"Excluir a categoria e os canais" = "Delete the category and its channels";
+"Apaga os canais e todas as mensagens deles. Não dá para desfazer." = "Deletes the channels and all their messages. This can't be undone.";
+"Ela está vazia. Nenhum canal é apagado." = "It is empty. No channel is deleted.";
+"Ela tem %@: %@. O que fazer com eles?" = "It has %@: %@. What should happen to them?";
+
 // Moderação do servidor
 "Você está de castigo em %@ até %@. Motivo: %@" = "You are in a timeout in %@ until %@. Reason: %@";
 "Seu castigo em %@ foi encerrado. Você já pode falar de novo." = "Your timeout in %@ was ended. You can talk again.";

@@ -196,6 +196,23 @@ class NoxxieApi(
     suspend fun unmuteChannel(channelId: String): Unit = call("DELETE", "channels", channelId, "mute")
     suspend fun mutes(): List<ChannelMuteEntry> = get("mutes")
 
+    // Categorias de canais
+    /** Na ordem de mostrar, só as que a pessoa vê. */
+    suspend fun categories(serverId: String): List<ChannelCategory> = get("servers", serverId, "categories")
+    suspend fun createCategory(serverId: String, category: NewCategory): ChannelCategory =
+        send("POST", category, "servers", serverId, "categories")
+    suspend fun updateCategory(categoryId: String, changes: CategoryChanges): ChannelCategory =
+        send("PATCH", changes, "categories", categoryId)
+    suspend fun categoryAccess(categoryId: String): ChannelAccess = get("categories", categoryId, "access")
+    /** Exclui a categoria e, com [channels], os canais dela. */
+    suspend fun deleteCategory(categoryId: String, channels: Boolean): Unit =
+        request("DELETE", listOf("categories", categoryId), query = mapOf("channels" to if (channels) "delete" else "keep"))
+    /** Recolhe ou abre só para a pessoa, em todos os aparelhos dela. */
+    suspend fun collapseCategory(categoryId: String, collapsed: Boolean): Unit =
+        request(putOrDelete(collapsed), listOf("categories", categoryId, "collapse"), bodyIf(collapsed))
+    suspend fun moveChannel(serverId: String, move: ChannelMove): Unit =
+        send("POST", move.toJson(), "servers", serverId, "channels", "move")
+
     // ---- Mensagens ----
 
     /** [before] e [after] são ids de mensagem e não podem ir juntos; [limit] vai até 100. */
@@ -229,8 +246,9 @@ class NoxxieApi(
     suspend fun reads(): List<ReadState> = get("reads")
     suspend fun markRead(channelId: String, messageId: String): ReadMark =
         send("POST", json { put("messageId", messageId) }, "channels", channelId, "read")
-    suspend fun search(q: String, before: String? = null): SearchResults =
-        request("GET", listOf("search"), query = mapOf("q" to q, "before" to before))
+    /** Cada grupo tem o seu cursor; com um deles, a resposta traz só aquele grupo. */
+    suspend fun search(q: String, before: String? = null, beforeDirect: String? = null): SearchResults =
+        request("GET", listOf("search"), query = mapOf("q" to q, "before" to before, "beforeDirect" to beforeDirect))
 
     // ---- Arquivos e GIFs ----
 

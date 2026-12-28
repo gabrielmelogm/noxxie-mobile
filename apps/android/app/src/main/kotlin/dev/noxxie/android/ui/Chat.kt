@@ -71,6 +71,9 @@ import dev.noxxie.android.data.ChatItem
 import dev.noxxie.android.data.Delivery
 import dev.noxxie.android.data.RefusedText
 import dev.noxxie.android.data.describe
+import dev.noxxie.android.data.firstUnread
+import dev.noxxie.android.data.goToMessage
+import dev.noxxie.android.data.shown
 import dev.noxxie.api.*
 import java.time.Duration
 import java.time.Instant
@@ -88,7 +91,6 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
     val store = LocalStore.current
     val nav = LocalNav.current
     val haptics = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
     val channel = store.channel(channelId)
     val person = store.dm(channelId)?.user
     val serverId = channel?.serverId
@@ -105,41 +107,23 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
     var reacting by remember { mutableStateOf<ChatMessage?>(null) }
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
     var reporting by remember { mutableStateOf<ChatMessage?>(null) }
-    var highlighted by remember { mutableStateOf<String?>(null) }
     // Mensagens de quem foi bloqueado que a pessoa pediu para ver.
     val revealed = remember(channelId) { mutableStateListOf<String>() }
-    // Onde começavam as novas quando a conversa abriu.
-    val firstUnread = rememberSaveable(channelId) { store.unread[channelId]?.takeIf { it.unread > 0 }?.lastReadId.orEmpty() }.toLongOrNull()
+    val firstUnread = log?.firstUnread(store.me?.id)?.id
+    val scroll = rememberChatScroll(channelId, jumpTo, list)
 
-    LaunchedEffect(channelId, store.attempt) { store.act { store.loadChat(channelId) } }
     // Só conta como lida com a conversa na tela.
     DisposableEffect(channelId, store.foreground) {
-        if (store.foreground) { store.openChannel = channelId; store.markRead(channelId) }
+        if (store.foreground) { store.openChannel = channelId; scroll.report() }
         onDispose { if (store.openChannel == channelId) store.openChannel = null }
     }
     LaunchedEffect(channel == null && store.online && store.dms != null) { if (channel == null && store.dms != null && log?.loaded == true) nav.popBackStack() }
 
-    val items = log?.items.orEmpty()
+    val items = log?.shown.orEmpty()
     val top by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 } }
-    LaunchedEffect(top >= items.size - 8, log?.hasMore, items.size) {
-        if (log?.hasMore == true && top >= items.size - 8) store.act { store.loadOlder(channelId) }.join()
+    LaunchedEffect(top >= items.size - 8, log?.hasMore, items.size, scroll.positioned) {
+        if (scroll.positioned && log?.hasMore == true && top >= items.size - 8) store.act { store.loadOlder(channelId) }.join()
     }
-    LaunchedEffect(items.lastOrNull()?.message?.clientId) {
-        if (list.firstVisibleItemIndex <= 2 || items.lastOrNull()?.message?.author?.id == store.me?.id) list.animateScrollToItem(0)
-    }
-    suspend fun jump(id: String) {
-        // Volta no histórico até achar a mensagem, com um limite.
-        repeat(20) {
-            val all = store.chats[channelId]?.items.orEmpty()
-            val index = all.indexOfFirst { it.message.id == id }
-            if (index >= 0) { list.animateScrollToItem(all.lastIndex - index); highlighted = id; delay(1800); highlighted = null; return }
-            if (store.chats[channelId]?.hasMore != true) return store.notify("Essa mensagem não está mais aqui.")
-            try { store.loadOlder(channelId) } catch (error: CancellationException) { throw error } catch (error: Exception) { return store.notify(describe(error)) }
-        }
-        store.notify("Essa mensagem é muito antiga para abrir por aqui.")
-    }
-    LaunchedEffect(jumpTo, log?.loaded) { if (jumpTo != null && log?.loaded == true) jump(jumpTo) }
-
     Scaffold(
         topBar = {
             TopBar({ nav.popBackStack() }, if (person != null) "Voltar para Mensagens" else "Voltar para ${store.server(serverId)?.name ?: "o servidor"}", title = {
@@ -167,14 +151,14 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
     ) { padding ->
         Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                LazyColumn(Modifier.fillMaxSize(), list, reverseLayout = true, contentPadding = PaddingValues(vertical = 12.dp)) {
+                LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = if (scroll.positioned || log?.loaded != true) 1f else 0f }, list, reverseLayout = true, contentPadding = PaddingValues(vertical = 12.dp)) {
                     if (log?.loaded != true && items.isEmpty()) item { Loading() }
+                    if (log?.hasNewer == true) item("newer") { Loading() }
                     val shown = items.asReversed()
                     itemsIndexed(shown, { _, item -> item.message.clientId }) { index, item ->
                         val older = shown.getOrNull(index + 1)?.message
                         val newDay = older == null || day(older.createdAt) != day(item.message.createdAt)
-                        val startsUnread = firstUnread != null && item.delivery == Delivery.SENT && item.message.author.id != store.me?.id &&
-                            (item.message.id.toLongOrNull() ?: 0) > firstUnread && (older?.id?.toLongOrNull() ?: 0) <= firstUnread
+                        val startsUnread = item.message.id == firstUnread
                         Column(Modifier.animateItem()) {
                             if (newDay) day(item.message.createdAt)?.let { DayDivider(dayName(it), pill = person == null) }
                             if (startsUnread) NewMessagesDivider()
@@ -182,10 +166,10 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
                                 Text("${item.message.author.name} saiu do servidor", Modifier.fillMaxWidth().padding(20.dp, 8.dp), noxxie.subtle, style = MaterialTheme.typography.bodySmall)
                             } else if (store.isBlocked(item.message.author.id) && item.message.id !in revealed) HiddenMessage { revealed += item.message.id }
                             else MessageRow(
-                                item, serverId, grouped = !newDay && !startsUnread && !store.isBlocked(item.message.author.id) && follows(older, item.message), highlighted = highlighted == item.message.id,
+                                item, serverId, grouped = !newDay && !startsUnread && !store.isBlocked(item.message.author.id) && follows(older, item.message), highlighted = scroll.highlighted == item.message.id,
                                 onHold = { if (item.delivery == Delivery.SENT) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); acting = item.message } },
                                 onReply = { if (mine == null) { haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate); reply = item.message; editing = null } },
-                                onJump = { id -> scope.launch { jump(id) } },
+                                onJump = { id -> store.act { store.goToMessage(channelId, id) } },
                                 onReact = { reacting = item.message },
                             )
                         }
@@ -207,10 +191,8 @@ fun ChatScreen(channelId: String, jumpTo: String?) {
                     }
                     else if (log?.hasMore == true) item { Loading() }
                 }
-                val away by remember { derivedStateOf { list.firstVisibleItemIndex > 4 } }
-                androidx.compose.animation.AnimatedVisibility(away, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                    SmallFloatingActionButton({ scope.launch { list.animateScrollToItem(0) } }, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest) { Icon(Icons.Rounded.KeyboardArrowDown, "Ir para as mensagens recentes") }
-                }
+                if (!scroll.positioned && log?.loaded == true) Loading(Modifier.align(Alignment.Center))
+                ChatScrollTools(channelId, scroll)
             }
             Text(store.typing[channelId]?.let { buildAnnotatedString { withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)) { append(it.name) }; append(" está digitando…") } } ?: AnnotatedString(""), Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(28.dp, 2.dp), noxxie.subtle, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (channel?.readOnly == true) Text("Importando o histórico do Discord. Dá para escrever quando terminar.", Modifier.fillMaxWidth().background(noxxie.warningSoft).padding(16.dp), noxxie.warningText)

@@ -38,6 +38,7 @@ struct ConversationsView: View {
                     GlassNavBar {
                         Spacer()
                     } trailing: {
+                        GlassIconButton(symbol: "magnifyingglass", label: "Buscar mensagens") { path.append(SearchRoute()) }
                         GlassIconButton(symbol: "square.and.pencil", label: "Nova mensagem") {
                             app.tab = .friends
                         }
@@ -46,6 +47,7 @@ struct ConversationsView: View {
                 }
             }
             .glassScreen()
+            .navigationDestination(for: SearchRoute.self) { _ in SearchView { path.append($0) } }
             .navigationDestination(for: Channel.self) { channel in
                 ChatView(chat: app.chat(for: channel), title: title(of: channel))
             }

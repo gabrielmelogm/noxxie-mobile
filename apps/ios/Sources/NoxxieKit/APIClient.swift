@@ -226,9 +226,10 @@ public actor APIClient {
         try await send("GET", "/servers/\(serverId)/channels")
     }
 
-    public func messages(channelId: String, before: String? = nil, limit: Int = 50) async throws -> MessagePage {
+    public func messages(channelId: String, before: String? = nil, after: String? = nil, limit: Int = 50) async throws -> MessagePage {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        if let after { query.append(URLQueryItem(name: "after", value: after)) }
         return try await send("GET", "/channels/\(channelId)/messages", query: query)
     }
 
@@ -303,10 +304,12 @@ public actor APIClient {
         return try await send(add ? "PUT" : "DELETE", "/channels/\(channelId)/messages/\(messageId)/reactions/\(encoded)")
     }
 
-    public func markRead(channelId: String, messageId: String) async throws {
+    /// Devolve quantas ainda faltam ler (`nil` em servidores antigos).
+    public func markRead(channelId: String, messageId: String) async throws -> Int? {
         struct Body: Encodable { let messageId: String }
-        struct Response: Decodable { let channelId: String }
-        let _: Response = try await send("POST", "/channels/\(channelId)/read", body: Body(messageId: messageId))
+        struct Response: Decodable { let channelId: String; let unread: Int? }
+        let response: Response = try await send("POST", "/channels/\(channelId)/read", body: Body(messageId: messageId))
+        return response.unread
     }
 
     public func readStates() async throws -> [ReadState] { try await send("GET", "/reads") }
@@ -340,6 +343,15 @@ public actor APIClient {
         struct Results: Decodable { let people: [User] }
         let results: Results = try await send("GET", "/search", query: [URLQueryItem(name: "q", value: query)])
         return results.people
+    }
+
+    /// Mensagens dos servidores e das conversas diretas. Para a próxima página de
+    /// um grupo, só o cursor dele: a resposta traz só aquele grupo.
+    public func search(_ query: String, before: String? = nil, beforeDirect: String? = nil) async throws -> SearchResults {
+        var items = [URLQueryItem(name: "q", value: query)]
+        if let before { items.append(URLQueryItem(name: "before", value: before)) }
+        if let beforeDirect { items.append(URLQueryItem(name: "beforeDirect", value: beforeDirect)) }
+        return try await send("GET", "/search", query: items)
     }
 
     // MARK: - Servidores e convites
@@ -436,6 +448,48 @@ public actor APIClient {
     public func voiceConfig() async throws -> [IceServer] {
         let config: IceConfig = try await send("GET", "/voice/config")
         return config.iceServers
+    }
+
+    // MARK: - Categorias de canais
+
+    /// Na ordem de mostrar, só as que a pessoa vê.
+    public func categories(serverId: String) async throws -> [ChannelCategory] {
+        try await send("GET", "/servers/\(serverId)/categories")
+    }
+
+    public func roleSummaries(serverId: String) async throws -> [RoleSummary] {
+        try await send("GET", "/servers/\(serverId)/roles")
+    }
+
+    public func createCategory(serverId: String, name: String, access: CategoryAccess) async throws -> ChannelCategory {
+        struct Body: Encodable { let name: String; let `private`: Bool; let roles: [String]; let members: [String] }
+        return try await send("POST", "/servers/\(serverId)/categories",
+                              body: Body(name: name, private: access.isPrivate, roles: access.roles, members: access.members))
+    }
+
+    /// Só o que vier muda; o acesso novo vale também para os canais dela.
+    public func updateCategory(id: String, name: String?, access: CategoryAccess?) async throws -> ChannelCategory {
+        struct Body: Encodable { let name: String?; let access: CategoryAccess? }
+        return try await send("PATCH", "/categories/\(id)", body: Body(name: name, access: access))
+    }
+
+    public func categoryAccess(id: String) async throws -> CategoryAccess {
+        try await send("GET", "/categories/\(id)/access")
+    }
+
+    /// Exclui a categoria e, com `channels`, os canais dela.
+    public func deleteCategory(id: String, channels: Bool) async throws {
+        _ = try await perform("DELETE", "/categories/\(id)", query: [URLQueryItem(name: "channels", value: channels ? "delete" : "keep")],
+                              body: Optional<Empty>.none, authenticated: true)
+    }
+
+    /// Recolhe ou abre só para a pessoa, em todos os aparelhos dela.
+    public func setCategoryCollapsed(id: String, _ collapsed: Bool) async throws {
+        try await sendEmpty(collapsed ? "PUT" : "DELETE", "/categories/\(id)/collapse")
+    }
+
+    public func moveChannel(serverId: String, _ move: ChannelMove) async throws {
+        try await sendEmpty("POST", "/servers/\(serverId)/channels/move", body: move)
     }
 
     // MARK: - Transporte

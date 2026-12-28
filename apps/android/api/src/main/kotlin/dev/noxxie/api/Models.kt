@@ -219,6 +219,8 @@ data class Channel(
     val readOnly: Boolean = false,
     val private: Boolean = false,
     val mute: ChannelMute? = null,
+    /** Vem na lista de canais e no `channel.created`. Nos outros eventos falta: continua a mesma. */
+    val categoryId: String? = null,
 )
 
 /** `until` null: até a pessoa reativar. */
@@ -246,6 +248,8 @@ data class NewChannel(
     val private: Boolean = false,
     val roles: List<String> = emptyList(),
     val members: List<String> = emptyList(),
+    /** Numa categoria privada, o canal segue o acesso dela. */
+    val categoryId: String? = null,
 )
 
 // ---- Mensagens ----
@@ -326,10 +330,16 @@ data class ReadState(
     val lastReadId: String,
     /** Contado até 100. */
     val unread: Int,
+    /** A primeira não lida: diz onde abrir uma conversa que nunca foi lida. */
+    val firstUnreadId: String? = null,
 )
 
 @Serializable
-data class ReadMark(val channelId: String, val lastReadId: String)
+data class ReadMark(
+    val channelId: String, val lastReadId: String,
+    /** O que ainda falta ler; servidores antigos não mandam. */
+    val unread: Int? = null,
+)
 
 @Serializable
 data class CloudFile(
@@ -462,6 +472,21 @@ data class SearchResults(
     val people: List<User>,
     val messages: List<MessageHit>,
     val nextCursor: String? = null,
+    /** Vazio em servidores antigos, que não buscam em conversas diretas. */
+    val directMessages: List<DirectMessageHit> = emptyList(),
+    val nextDirectCursor: String? = null,
+)
+
+/** Mensagem achada numa conversa direta; [user] é a outra pessoa, tenha ela escrito ou não. */
+@Serializable
+data class DirectMessageHit(
+    val id: String,
+    val channelId: String,
+    val user: User,
+    val author: User,
+    val content: String,
+    val createdAt: String,
+    val mentions: List<User> = emptyList(),
 )
 
 // ---- Voz ----
