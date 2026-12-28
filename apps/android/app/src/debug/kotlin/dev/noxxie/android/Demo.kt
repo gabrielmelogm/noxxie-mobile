@@ -44,6 +44,7 @@ object Demo {
         Channel("v1", "s1", "Sala de reunião", ChannelType.VOICE), Channel("v2", "s1", "Foco", ChannelType.VOICE),
         Channel("v3", "s1", "Bate-papo", ChannelType.VOICE),
     )
+    private var categories = emptyList<ChannelCategory>()
     private val roles = listOf(
         Role("r1", "Coordenação", 0xD4F542, 3, 2047), Role("r2", "Design", 0x5DD38E, 2, 136),
         Role("r3", "Código", 0xF0B232, 1, 8), Role("s1", "@everyone", null, 0, 8, true),
@@ -162,8 +163,23 @@ object Demo {
             "GET servers" -> json(servers)
             "POST servers" -> json(invite(server = servers[0]))
             "GET servers/*/channels" -> json(if (id == "s1") channels else listOf(Channel("x1", id, "geral", ChannelType.TEXT), Channel("x2", id, "Sala geral", ChannelType.VOICE)))
-            "POST servers/*/channels" -> Channel("n${nextId++}", id, field("name")!!, if (field("type") == "voice") ChannelType.VOICE else ChannelType.TEXT, private = field("private") == "true")
+            "POST servers/*/channels" -> Channel("n${nextId++}", id, field("name")!!, if (field("type") == "voice") ChannelType.VOICE else ChannelType.TEXT, private = field("private") == "true", categoryId = field("categoryId"))
                 .also { channels = channels + it }.let { json(it) }
+            "GET servers/*/categories" -> json(if (id == "s1") categories else emptyList())
+            "POST servers/*/categories" -> ChannelCategory("k${nextId++}", id, field("name")!!, field("private") == "true")
+                .also { categories = categories + it }.let { json(it) }
+            "PATCH categories/*" -> categories.first { it.id == id }.let { it.copy(name = field("name") ?: it.name) }
+                .also { now -> categories = categories.map { if (it.id == id) now else it } }.let { json(it) }
+            "GET categories/*/access" -> json(ChannelAccess(categories.first { it.id == id }.private, emptyList(), emptyList()))
+            "DELETE categories/*" -> {
+                channels = channels.filter { it.categoryId != id || field("channels") != "delete" }.map { if (it.categoryId == id) it.copy(categoryId = null) else it }
+                categories = categories.filter { it.id != id }; ""
+            }
+            "PUT categories/*/collapse", "DELETE categories/*/collapse" -> { categories = categories.map { if (it.id == id) it.copy(collapsed = method == "PUT") else it }; "" }
+            "POST servers/*/channels/move" -> {
+                val move = if (field("type") == "category") ChannelMove.OfCategory(field("id")!!, field("beforeId")) else ChannelMove.OfChannel(field("id")!!, field("categoryId"), field("beforeId"))
+                ChannelLayout(channels, categories).apply(move).let { channels = it.channels; categories = it.categories }; ""
+            }
             "PATCH channels/*" -> json(channels.first { it.id == id }.copy(name = field("name")!!))
             "GET channels/*/access" -> json(ChannelAccess(id == "c4", listOf("r2"), listOf("u2")))
             "PUT channels/*/access" -> json(ChannelAccess(field("private") == "true", emptyList(), emptyList()))

@@ -217,6 +217,8 @@ data class Channel(
     val readOnly: Boolean = false,
     val private: Boolean = false,
     val mute: ChannelMute? = null,
+    /** Vem na lista de canais e no `channel.created`. Nos outros eventos falta: continua a mesma. */
+    val categoryId: String? = null,
 )
 
 /** `until` null: até a pessoa reativar. */
@@ -244,6 +246,8 @@ data class NewChannel(
     val private: Boolean = false,
     val roles: List<String> = emptyList(),
     val members: List<String> = emptyList(),
+    /** Numa categoria privada, o canal segue o acesso dela. */
+    val categoryId: String? = null,
 )
 
 // ---- Mensagens ----

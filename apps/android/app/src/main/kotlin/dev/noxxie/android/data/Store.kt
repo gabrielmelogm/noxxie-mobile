@@ -83,6 +83,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
     val unread = mutableStateMapOf<String, ReadState>()
     val typing = mutableStateMapOf<String, User>()
     val activities = mutableStateMapOf<String, Activity>()
+    val categories = Categories(this)
     val call = Call(context, this, scope)
     /** O app está na tela. */
     var foreground by mutableStateOf(false)
@@ -119,6 +120,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
         call.end()
         me = null; servers = null; dms = null; friends = null; blocked = emptyList(); ring = null; online = false
         listOf(channels, members, roles, voice, chats, unread, typing, activities).forEach { it.clear() }
+        categories.clear()
         watched = null; openChannel = null; pushedRing = null; pushed = false
         Push.clear(context)
         api = client(prefs.currentUrl)
@@ -293,7 +295,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
 
     suspend fun loadServer(id: String) = coroutineScope {
         listOf(
-            async { channels[id] = api.channels(id) },
+            async { categories.load(id) },
             async { members[id] = api.members(id) },
             async { roles[id] = api.roles(id) },
         ).awaitAll()
@@ -395,12 +397,14 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
                 channels[id] = channels[id].orEmpty().filter { it.id != event.channel.id } + event.channel
             }
             is RealtimeEvent.ChannelUpdated -> event.channel.serverId?.let { id ->
-                channels[id] = channels[id].orEmpty().map { if (it.id == event.channel.id) event.channel.copy(mute = it.mute) else it }
+                channels[id] = channels[id].orEmpty().map { if (it.id == event.channel.id) event.channel.copy(mute = it.mute, categoryId = event.channel.categoryId ?: it.categoryId) else it }
             }
             is RealtimeEvent.ChannelDeleted ->
                 channels[event.serverId] = channels[event.serverId].orEmpty().filter { it.id != event.channelId }
             is RealtimeEvent.ChannelMuted -> setMute(event.serverId, event.channelId, event.mute)
-            is RealtimeEvent.ChannelsChanged -> act { channels[event.serverId] = api.channels(event.serverId) }
+            is RealtimeEvent.ChannelsChanged -> act { categories.load(event.serverId) }
+            is RealtimeEvent.CategoriesChanged -> act { categories.load(event.serverId) }
+            is RealtimeEvent.CategoryCollapsed -> categories.show(event.serverId, event.categoryId, event.collapsed)
             is RealtimeEvent.MemberJoined -> putMember(event.serverId, event.member)
             is RealtimeEvent.MemberUpdated -> putMember(event.serverId, event.member)
             is RealtimeEvent.MemberLeft ->

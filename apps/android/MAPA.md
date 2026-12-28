@@ -98,6 +98,7 @@ Os links são `https://app.noxxie.io/?invite=<uuid>`. Para abrirem no app, o sit
 |---|---|---|
 | Entrar | `googleConfig`, `googleLogin`, `discordAuthStart`, `discordLogin`, `discordConsent` | |
 | Servidores e canais | `servers`, `channels`, `reads`, `mutes` | `server.*`, `channel.*`, `channels.changed`, `read.updated` |
+| Categorias e ordem | `categories`, `createCategory`, `updateCategory`, `categoryAccess`, `deleteCategory`, `collapseCategory`, `moveChannel` | `categories.changed`, `category.collapsed` |
 | Conversa | `messages`, `sendMessage`, `linkPreview`, `editMessage`, `deleteMessage`, `react`, `pin`, `pins`, `markRead` | `message.*`, `typing` |
 | Anexos e GIFs | `uploadFile`, `files`, `deleteFile`, `gifs` | |
 | DMs e amigos | `dms`, `openDm`, `friends`, `addFriend`, `acceptFriend`, `removeFriend` | `dm.created`, `friends.changed`, `presence.updated` |
