@@ -78,6 +78,7 @@ class NoxxieApi(
         bannerGif: Change<GifChoice>? = null,
         showProBadge: Boolean? = null,
         proBadgeIn: List<ProBadgePlace>? = null,
+        tableTipHidden: Boolean? = null,
     ): User = send("PATCH", json {
         name?.let { put("name", it) }
         pronouns?.let { put("pronouns", it) }
@@ -87,6 +88,7 @@ class NoxxieApi(
         change("avatarGif", avatarGif)
         change("bannerGif", bannerGif)
         showProBadge?.let { put("showProBadge", it) }
+        tableTipHidden?.let { put("tableTipHidden", it) }
         proBadgeIn?.let { places -> put("proBadgeIn", kotlinx.serialization.json.JsonArray(ProBadgePlace.normalized(places).map { kotlinx.serialization.json.JsonPrimitive(it.id) })) }
     }, "me")
     /** Envia a foto de perfil já recortada em quadrado (JPEG, PNG ou WebP, até 2 MB). */
@@ -322,6 +324,9 @@ class NoxxieApi(
         send("POST", json { put("channelId", to) }, "channels", channelId, "voice", userId, "move")
     suspend fun voiceDisconnect(channelId: String, userId: String): Unit =
         call("DELETE", "channels", channelId, "voice", userId)
+    /** Liga ou desliga o modo mesa para a sala inteira (precisa de Gerenciar canais). */
+    suspend fun setTableMode(channelId: String, on: Boolean): Channel =
+        request(putOrDelete(on), listOf("channels", channelId, "table-mode"), bodyIf(on))
 
     // ---- Discord ----
 

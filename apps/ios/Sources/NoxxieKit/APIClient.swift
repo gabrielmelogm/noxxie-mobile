@@ -497,6 +497,11 @@ public actor APIClient {
         try await sendEmpty(collapsed ? "PUT" : "DELETE", "/categories/\(id)/collapse")
     }
 
+    /// Liga ou desliga o modo mesa para a sala inteira (precisa de Gerenciar canais).
+    public func setTableMode(channelId: String, _ on: Bool) async throws -> Channel {
+        try await send(on ? "PUT" : "DELETE", "/channels/\(channelId)/table-mode")
+    }
+
     public func moveChannel(serverId: String, _ move: ChannelMove) async throws {
         try await sendEmpty("POST", "/servers/\(serverId)/channels/move", body: move)
     }

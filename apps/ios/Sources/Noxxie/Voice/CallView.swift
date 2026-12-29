@@ -13,9 +13,15 @@ struct CallView: View {
     @State private var reacting = false
 
     var body: some View {
+        ScrollViewReader { scroll in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                CallStage()
+                TableModeSwitch()
+                if voice.table != nil {
+                    TableModeView { id in withAnimation(.easeInOut(duration: 0.3)) { scroll.scrollTo(id, anchor: .center) } }
+                } else {
+                    CallStage()
+                }
                 if !voice.participants.isEmpty {
                     GroupHeader(String(format: settingsString("Na sala · %lld", locale: locale), locale: locale,
                                        voice.participants.count))
@@ -28,6 +34,7 @@ struct CallView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
+        }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             GlassNavBar {

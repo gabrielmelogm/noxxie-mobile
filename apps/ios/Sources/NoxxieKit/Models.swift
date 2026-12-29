@@ -39,6 +39,8 @@ public struct User: Codable, Hashable, Identifiable, Sendable {
     public var proSource: String?
     /// Só na própria conta: mostrar o selo Pro.
     public var showProBadge: Bool?
+    /// Só na própria conta: a explicação do modo mesa não aparece mais.
+    public var tableTipHidden: Bool?
     /// Só na própria conta: limites do plano em vigor.
     public var limits: PlanLimits?
     /// Só na própria conta: quanto a foto enviada ocupa na nuvem.
@@ -111,9 +113,11 @@ public struct Channel: Codable, Hashable, Identifiable, Sendable {
     public var mute: ChannelMute?
     /// A categoria, na lista de canais e no `channel.created`. Nos outros eventos não vem: continua a mesma.
     public var categoryId: String?
+    /// Sala de voz em modo mesa. Falta nos servidores antigos.
+    public var tableMode: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, serverId, name, type, source, readOnly, mute, categoryId
+        case id, serverId, name, type, source, readOnly, mute, categoryId, tableMode
         case isPrivate = "private"
     }
 
@@ -341,11 +345,15 @@ public struct VoiceParticipant: Codable, Hashable, Identifiable, Sendable {
     public var screen: Bool
     public var camera: Bool?
     public var screenAudio: Bool?
+    /// O app da pessoa conhece o modo mesa. `false` nas versões antigas.
+    public var tables: Bool?
+    /// Onde a pessoa está sentada, com a sala em modo mesa.
+    public var seat: TableSeat?
 
     public var id: String { peerId }
 
     public init(peerId: String, user: User, muted: Bool = false, serverMuted: Bool? = nil, deafened: Bool = false,
-                screen: Bool = false, camera: Bool? = nil, screenAudio: Bool? = nil) {
+                screen: Bool = false, camera: Bool? = nil, screenAudio: Bool? = nil, tables: Bool? = nil, seat: TableSeat? = nil) {
         self.peerId = peerId
         self.user = user
         self.muted = muted
@@ -354,6 +362,8 @@ public struct VoiceParticipant: Codable, Hashable, Identifiable, Sendable {
         self.screen = screen
         self.camera = camera
         self.screenAudio = screenAudio
+        self.tables = tables
+        self.seat = seat
     }
 }
 

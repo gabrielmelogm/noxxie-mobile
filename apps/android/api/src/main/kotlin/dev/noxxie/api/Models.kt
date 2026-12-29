@@ -51,6 +51,8 @@ data class User(
     val proSource: String? = null,
     /** Só na própria conta: mostrar o selo Pro. */
     val showProBadge: Boolean? = null,
+    /** Só na própria conta: a explicação do modo mesa não aparece mais. */
+    val tableTipHidden: Boolean? = null,
     /** Só na própria conta: limites do plano em vigor. */
     val limits: PlanLimits? = null,
     /** Só na própria conta: quanto a foto enviada ocupa na nuvem. */
@@ -221,6 +223,8 @@ data class Channel(
     val mute: ChannelMute? = null,
     /** Vem na lista de canais e no `channel.created`. Nos outros eventos falta: continua a mesma. */
     val categoryId: String? = null,
+    /** Sala de voz em modo mesa. Falta nos servidores antigos. */
+    val tableMode: Boolean? = null,
 )
 
 /** `until` null: até a pessoa reativar. */
@@ -516,6 +520,10 @@ data class VoiceParticipant(
     val camera: Boolean = false,
     val screenAudio: Boolean = false,
     val draw: DrawPolicy? = null,
+    /** O app da pessoa conhece o modo mesa. `false` nas versões antigas. */
+    val tables: Boolean? = null,
+    /** Onde a pessoa está sentada, com a sala em modo mesa. */
+    val seat: TableSeat? = null,
 )
 
 @Serializable

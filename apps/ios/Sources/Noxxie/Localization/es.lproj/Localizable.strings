@@ -641,3 +641,30 @@
 "Encaminhada para %@ destino." = "Reenviado a %@ destino.";
 "Encaminhada para %@ destinos." = "Reenviado a %@ destinos.";
 "Não foi para %@: %@" = "No se envió a %@: %@";
+
+/* Modo mesa */
+"Grade" = "Cuadrícula";
+"Modo mesa" = "Modo mesa";
+"Modo mesa ligado por %@" = "Modo mesa activado por %@";
+"Modo mesa ligado" = "Modo mesa activado";
+"Modo mesa ligado para todos na sala." = "Modo mesa activado para todos en la sala.";
+"Modo mesa desligado. Todo mundo voltou ao volume normal." = "Modo mesa desactivado. Todos volvieron al volumen normal.";
+"Ligar o modo mesa?" = "¿Activar el modo mesa?";
+"Vale para todo mundo na sala, até alguém com permissão desligar." = "Se aplica a todos en la sala, hasta que alguien con permiso lo desactive.";
+"Na mesma mesa, todo mundo se ouve no mesmo volume. As outras mesas ficam mais baixas conforme a distância, até 15%." = "En la misma mesa, todos se oyen al mismo volumen. Las otras mesas suenan más bajo según la distancia, hasta el 15%.";
+"Não é privado: todos na sala recebem o áudio, só que mais baixo." = "No es privado: todos en la sala reciben el audio, solo que más bajo.";
+"Ligar para a sala" = "Activar para la sala";
+"Agora não" = "Ahora no";
+"Segure seu avatar para trocar de mesa ou criar uma." = "Mantén pulsado tu avatar para cambiar de mesa o crear una.";
+"O som da tela não muda com a distância." = "El sonido de la pantalla no cambia con la distancia.";
+"Não mostrar novamente" = "No volver a mostrar";
+"Mesa %@" = "Mesa %@";
+"Nova mesa" = "Nueva mesa";
+"Solte aqui para criar uma nova mesa" = "Suelta aquí para crear una mesa nueva";
+"Solte para criar a Mesa %@" = "Suelta para crear la Mesa %@";
+"Limite de %@ mesas" = "Límite de %@ mesas";
+"Sentar na Mesa %@" = "Sentarse en la Mesa %@";
+"Sentar na Mesa %@ com %@" = "Sentarse en la Mesa %@ con %@";
+"Você sentou na Mesa %@." = "Te sentaste en la Mesa %@.";
+"Você criou a Mesa %@ e sentou nela. Quem quiser conversar com você é só arrastar o avatar para lá." = "Creaste la Mesa %@ y te sentaste en ella. Quien quiera hablar contigo solo tiene que arrastrar su avatar hasta allí.";
+"App antigo" = "App antigua";

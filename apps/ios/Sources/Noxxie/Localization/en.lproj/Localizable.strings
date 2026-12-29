@@ -641,3 +641,30 @@
 "Encaminhada para %@ destino." = "Forwarded to %@ destination.";
 "Encaminhada para %@ destinos." = "Forwarded to %@ destinations.";
 "Não foi para %@: %@" = "Not sent to %@: %@";
+
+/* Modo mesa */
+"Grade" = "Grid";
+"Modo mesa" = "Table mode";
+"Modo mesa ligado por %@" = "Table mode turned on by %@";
+"Modo mesa ligado" = "Table mode is on";
+"Modo mesa ligado para todos na sala." = "Table mode is on for everyone in the room.";
+"Modo mesa desligado. Todo mundo voltou ao volume normal." = "Table mode is off. Everyone is back to normal volume.";
+"Ligar o modo mesa?" = "Turn on table mode?";
+"Vale para todo mundo na sala, até alguém com permissão desligar." = "It applies to everyone in the room, until someone with permission turns it off.";
+"Na mesma mesa, todo mundo se ouve no mesmo volume. As outras mesas ficam mais baixas conforme a distância, até 15%." = "At the same table, everyone hears each other at the same volume. Other tables get quieter with distance, down to 15%.";
+"Não é privado: todos na sala recebem o áudio, só que mais baixo." = "It isn't private: everyone in the room receives the audio, only quieter.";
+"Ligar para a sala" = "Turn on for the room";
+"Agora não" = "Not now";
+"Segure seu avatar para trocar de mesa ou criar uma." = "Hold your avatar to change tables or create one.";
+"O som da tela não muda com a distância." = "The screen's sound doesn't change with distance.";
+"Não mostrar novamente" = "Don't show again";
+"Mesa %@" = "Table %@";
+"Nova mesa" = "New table";
+"Solte aqui para criar uma nova mesa" = "Drop here to create a new table";
+"Solte para criar a Mesa %@" = "Drop to create Table %@";
+"Limite de %@ mesas" = "Limit of %@ tables";
+"Sentar na Mesa %@" = "Sit at Table %@";
+"Sentar na Mesa %@ com %@" = "Sit at Table %@ with %@";
+"Você sentou na Mesa %@." = "You sat at Table %@.";
+"Você criou a Mesa %@ e sentou nela. Quem quiser conversar com você é só arrastar o avatar para lá." = "You created Table %@ and sat there. Anyone who wants to talk to you can drag their avatar over.";
+"App antigo" = "Old app";

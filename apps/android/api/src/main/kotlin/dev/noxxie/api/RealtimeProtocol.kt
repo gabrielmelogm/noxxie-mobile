@@ -1,5 +1,7 @@
 package dev.noxxie.api
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -100,11 +102,16 @@ sealed interface RealtimeEvent {
     @Serializable @SerialName("voice.participants")
     data class VoiceParticipants(
         val serverId: String, val channelId: String, val participants: List<VoiceParticipant>,
+        /** A sala está em modo mesa. */
+        val table: TableRoom? = null,
     ) : RealtimeEvent
     @Serializable @SerialName("voice.joined")
     data class VoiceJoined(
-        val channelId: String, val peerId: String, val participants: List<VoiceParticipant>,
+        val channelId: String, val peerId: String, val participants: List<VoiceParticipant>, val table: TableRoom? = null,
     ) : RealtimeEvent
+    /** Alguém da sala (a própria pessoa também) sentou numa cadeira. */
+    @Serializable @SerialName("voice.seat")
+    data class VoiceSeat(val channelId: String, val peerId: String, val seat: TableSeat) : RealtimeEvent
     /**
      * [reason]: `left`, `replaced` (entrou por outro aparelho), `removed`, `access`,
      * `moved` (entre em [to]) ou `disconnected` (por [by]).
@@ -162,10 +169,17 @@ sealed interface RealtimeCommand {
     /** `online`, `idle` ou `dnd`. */
     @Serializable @SerialName("presence.set") data class SetPresence(val status: PresenceStatus) : RealtimeCommand
     /** [resume]: voltando à chamada depois de a API reiniciar, sem anunciar a chegada. */
+    /** [tables]: este app conhece o modo mesa. [seat]: a cadeira de antes da queda, para sentar nela de novo. */
+    @OptIn(ExperimentalSerializationApi::class)
     @Serializable @SerialName("voice.join")
     data class JoinVoice(
         val channelId: String, val muted: Boolean, val deafened: Boolean, val resume: Boolean = false,
+        @EncodeDefault val tables: Boolean = true, val seat: TableSeat? = null,
     ) : RealtimeCommand
+    /** Senta numa cadeira das mesas da sala. */
+    @Serializable @SerialName("voice.seat") data class Sit(val table: Int, val chair: Int) : RealtimeCommand
+    /** Senta numa mesa nova; o servidor escolhe o número. */
+    @Serializable @SerialName("voice.table.new") data object NewTable : RealtimeCommand
     @Serializable @SerialName("voice.leave") data object LeaveVoice : RealtimeCommand
     @Serializable @SerialName("voice.state")
     data class VoiceState(

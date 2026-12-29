@@ -16,12 +16,13 @@ import Testing
 
     @Test func decodesJoinedWithParticipants() throws {
         let event = try decode(#"{"type":"voice.joined","channelId":"c","peerId":"p1","participants":[{"peerId":"p1","user":\#(user),"muted":false,"deafened":false,"screen":true,"camera":false}]}"#)
-        guard case let .voiceJoined(channelId, peerId, participants) = event else { Issue.record("\(event)"); return }
+        guard case let .voiceJoined(channelId, peerId, participants, table) = event else { Issue.record("\(event)"); return }
         #expect(channelId == "c")
         #expect(peerId == "p1")
         #expect(participants.first?.user.name == "Ana")
         #expect(participants.first?.screen == true)
         #expect(participants.first?.serverMuted == nil)
+        #expect(table == nil)
     }
 
     @Test func decodesSnapshotAndLeft() throws {
