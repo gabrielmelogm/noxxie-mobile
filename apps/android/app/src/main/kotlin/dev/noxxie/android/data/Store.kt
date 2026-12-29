@@ -386,6 +386,7 @@ class Store(val context: Context, val prefs: Prefs, private val scope: Coroutine
                     me = event.user.copy(
                         email = own.email, language = own.language, plan = own.plan, proUntil = own.proUntil,
                         proSince = own.proSince, proSource = own.proSource, showProBadge = own.showProBadge,
+                        tableTipHidden = own.tableTipHidden,
                         proBadgeIn = event.user.proBadgeIn ?: own.proBadgeIn,
                         termsPending = own.termsPending, termsVersion = own.termsVersion, limits = own.limits,
                         avatarBytes = own.avatarBytes.takeIf { event.user.avatar == own.avatar },

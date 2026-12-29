@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,8 @@ import androidx.compose.runtime.setValue
 import dev.noxxie.api.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
+import kotlin.math.sign
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -36,6 +39,8 @@ class Call(private val context: Context, private val store: Store, private val s
     var since by mutableStateOf(0L); private set
     var participants by mutableStateOf<List<VoiceParticipant>>(emptyList()); private set
     var peerId by mutableStateOf(""); private set
+    /** A sala está em modo mesa, e quem ligou. */
+    var table by mutableStateOf<TableRoom?>(null); private set
     var muted by mutableStateOf(false); private set
     var deafened by mutableStateOf(false); private set
     var camera by mutableStateOf(false); private set
@@ -52,6 +57,12 @@ class Call(private val context: Context, private val store: Store, private val s
     private var ice = emptyList<PeerConnection.IceServer>()
     private var jobs = mutableListOf<Job>()
     private var waitingJoin = false
+    /** Onde escolhemos sentar, até o servidor responder. */
+    private var choice = SeatChoice()
+    private var choiceJob: Job? = null
+    private var choiceSentAt = 0L
+    private var confirmedSeat: TableSeat? = null
+    private var fade: Job? = null
     private val audio = context.getSystemService(AudioManager::class.java)
 
     /** Compartilhado com as telas que mostram vídeo. */
@@ -64,6 +75,7 @@ class Call(private val context: Context, private val store: Store, private val s
         room = channel
         status = CallStatus.CONNECTING
         participants = emptyList()
+        leaveTables()
         since = System.currentTimeMillis()
         if (store.demo) return joinDemo(channel)
         scope.launch {
@@ -106,6 +118,7 @@ class Call(private val context: Context, private val store: Store, private val s
         stopCamera()
         media?.close(); media = null
         participants = emptyList(); speaking = emptySet(); reactions.clear()
+        leaveTables()
         deafened = false
         audio.mode = AudioManager.MODE_NORMAL
         if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
@@ -187,7 +200,82 @@ class Call(private val context: Context, private val store: Store, private val s
 
     private fun Peer.applyVolume(id: String) {
         val silenced = participants.any { it.peerId == id && it.serverMuted }
-        voices.forEach { it.setEnabled(!deafened && !silenced) }
+        (voices + screenAudio).forEach { it.setEnabled(!deafened && !silenced) }
+    }
+
+    // ---- Modo mesa ----
+
+    /**
+     * Leva a voz de cada um ao volume da mesa dela, aos poucos. O som das telas fica de fora.
+     * Devolve se ainda falta caminho.
+     */
+    private fun moveVolumes(step: Double): Boolean {
+        val targets = if (table == null) emptyMap() else TableMode.volumes(participants, peerId)
+        var moving = false
+        peers.forEach { (id, peer) ->
+            val target = targets[id] ?: 1.0
+            val left = target - (peer.distance ?: target)
+            val next = if (abs(left) <= step) target else target - left + step * sign(left)
+            peer.distance = next
+            peer.voices.forEach { it.setVolume(next) }
+            if (next != target) moving = true
+        }
+        return moving
+    }
+
+    private fun applyDistances() {
+        if (!moveVolumes(0.0) || fade?.isActive == true) return
+        fade = scope.launch { do delay(20) while (moveVolumes(FADE_STEP)) }
+    }
+
+    /** Senta numa cadeira; os outros veem quando o servidor confirma. */
+    fun sit(seat: TableSeat) = choose(seat, false)
+
+    /** Senta numa mesa nova, se ainda cabe uma. */
+    fun newTable() {
+        val number = TableMode.newTable(participants.filter { it.peerId != peerId }.map { it.seat }) ?: return
+        choose(TableSeat(number, 0), true)
+    }
+
+    private fun choose(seat: TableSeat, newTable: Boolean) {
+        if (table == null || waitingJoin || peerId.isEmpty()) return
+        val schedule = choice.choose(seat, newTable)
+        show(peerId, seat)
+        if (!schedule) return
+        choiceJob = scope.launch {
+            delay(choiceSentAt + SeatChoice.INTERVAL_MS - SystemClock.elapsedRealtime())
+            choiceSentAt = SystemClock.elapsedRealtime()
+            choice.take()?.let(store::command)
+        }
+    }
+
+    private fun forgetChoice() { choiceJob?.cancel(); choiceJob = null; choice = SeatChoice() }
+
+    private fun leaveTables() { forgetChoice(); fade?.cancel(); fade = null; confirmedSeat = null; table = null }
+
+    private fun show(id: String, seat: TableSeat) {
+        participants = participants.map { if (it.peerId == id) it.copy(seat = seat) else it }
+        applyDistances()
+    }
+
+    private fun seated(id: String, seat: TableSeat) {
+        if (id != peerId) return show(id, seat)
+        confirmedSeat = seat
+        choice.answered()
+        show(id, choice.seat ?: seat)
+    }
+
+    /** Volta para onde o servidor nos tem, a não ser que outra escolha esteja a caminho. */
+    private fun seatRefused() {
+        choice.answered()
+        if (choice.seat == null) confirmedSeat?.let { show(peerId, it) }
+    }
+
+    private fun tableChanged(next: TableRoom?) {
+        val changed = (table == null) != (next == null)
+        if (next == null) forgetChoice()
+        table = next
+        if (changed) store.notify(if (next == null) "Modo mesa desligado. Todo mundo voltou ao volume normal." else "Modo mesa ligado para todos na sala.")
     }
 
     // ---- Eventos ----
@@ -198,17 +286,24 @@ class Call(private val context: Context, private val store: Store, private val s
             is RealtimeEvent.Ready -> if (!store.demo && media != null) {
                 status = CallStatus.RECONNECTING
                 waitingJoin = true
-                store.command(RealtimeCommand.JoinVoice(current.id, muted, deafened, resume = true))
+                val seat = choice.seat ?: participants.firstOrNull { it.peerId == peerId }?.seat
+                forgetChoice()
+                store.command(RealtimeCommand.JoinVoice(current.id, muted, deafened, resume = true, seat = seat))
             }
             is RealtimeEvent.VoiceJoined -> if (event.channelId == current.id) {
                 waitingJoin = false
                 // Identidade nova: as conexões antigas não servem mais.
                 if (peerId != event.peerId) closePeers()
                 peerId = event.peerId
+                table = event.table
                 sync(event.participants)
                 if (camera) sendState()
             }
-            is RealtimeEvent.VoiceParticipants -> if (event.channelId == current.id && peerId.isNotEmpty() && !waitingJoin) sync(event.participants)
+            is RealtimeEvent.VoiceParticipants -> if (event.channelId == current.id && peerId.isNotEmpty() && !waitingJoin) {
+                tableChanged(event.table)
+                sync(event.participants)
+            }
+            is RealtimeEvent.VoiceSeat -> if (event.channelId == current.id && !waitingJoin && table != null) seated(event.peerId, event.seat)
             is RealtimeEvent.VoiceSignal -> if (event.channelId == current.id) peers[event.peerId]?.inbox?.trySend(event.data)
             is RealtimeEvent.VoiceReaction -> if (event.channelId == current.id) {
                 reactions[event.peerId] = EMOJI[event.reaction] ?: return
@@ -227,7 +322,11 @@ class Call(private val context: Context, private val store: Store, private val s
                 }
                 end()
             }
-            is RealtimeEvent.Error -> if (event.operation == "voice.join") end()
+            // A mensagem quem mostra é o `Store`.
+            is RealtimeEvent.Error -> when (event.operation) {
+                "voice.join" -> end()
+                "voice.seat", "voice.table.new" -> seatRefused()
+            }
             is RealtimeEvent.VoiceRingStarted -> store.notify("Chamando ${event.user.name}…")
             is RealtimeEvent.VoiceRingEnded -> if (event.caller.id == store.me?.id) when (event.reason) {
                 "declined" -> store.notify("${event.user.name} recusou a chamada.")
@@ -239,7 +338,8 @@ class Call(private val context: Context, private val store: Store, private val s
 
     private fun sync(list: List<VoiceParticipant>) {
         val wasSilenced = serverMuted
-        participants = list
+        confirmedSeat = list.firstOrNull { it.peerId == peerId }?.seat
+        participants = choice.seat?.let { seat -> list.map { if (it.peerId == peerId) it.copy(seat = seat) else it } } ?: list
         val others = list.map { it.peerId }.filter { it != peerId }.toSet()
         (peers.keys - others).forEach(::removePeer)
         (others - peers.keys).forEach(::addPeer)
@@ -252,6 +352,7 @@ class Call(private val context: Context, private val store: Store, private val s
             media?.mic?.setEnabled(!muted && !deafened && !serverMuted)
         }
         peers.forEach { (id, peer) -> peer.applyVolume(id) }
+        applyDistances()
         updateStatus()
     }
 
@@ -265,6 +366,10 @@ class Call(private val context: Context, private val store: Store, private val s
     private class Peer(val pc: PeerConnection) {
         val inbox = Queue<SignalPayload>(Queue.UNLIMITED)
         val voices = mutableListOf<AudioTrack>()
+        /** O som da tela que a pessoa compartilha: não muda com a distância das mesas. */
+        val screenAudio = mutableListOf<AudioTrack>()
+        /** A que volume a mesa dela chega agora, a caminho de onde deve ficar. */
+        var distance: Double? = null
         val streams = mutableMapOf<String, String>()
         val waiting = mutableListOf<RtcCandidate>()
         var video: RtpSender? = null
@@ -296,7 +401,11 @@ class Call(private val context: Context, private val store: Store, private val s
                 val stream = streams.firstOrNull()?.id.orEmpty()
                 onMain {
                     when (track) {
-                        is AudioTrack -> { peer.voices += track; peer.applyVolume(id) }
+                        is AudioTrack -> {
+                            (if (peer.streams[stream] == "screen" || stream == SCREEN_STREAM) peer.screenAudio else peer.voices) += track
+                            peer.applyVolume(id)
+                            applyDistances()
+                        }
                         is VideoTrack -> if (peer.streams[stream] == "camera" || stream.endsWith("camera")) cameras[id] = track else screens[id] = track
                     }
                 }
@@ -412,6 +521,14 @@ class Call(private val context: Context, private val store: Store, private val s
 
     private suspend fun currentCoroutineActive() = kotlin.coroutines.coroutineContext.isActive
 
+    /** Liga ou desliga o modo mesa para a sala; o resultado chega pelo tempo real. */
+    suspend fun setTableMode(channelId: String, on: Boolean) {
+        store.api.setTableMode(channelId, on)
+        if (!store.demo) return
+        participants = participants.mapIndexed { index, person -> person.copy(seat = if (on) TableSeat(1 + index % 2, index) else null) }
+        tableChanged(if (on) TableRoom(store.me) else null)
+    }
+
     private fun joinDemo(channel: Channel) {
         peerId = "p0"
         participants = store.voice[channel.id].orEmpty() + VoiceParticipant("p0", store.me ?: return, muted = false, deafened = false)
@@ -457,6 +574,10 @@ class Call(private val context: Context, private val store: Store, private val s
     companion object {
         private const val VOICE_STREAM = "noxxie-voice"
         private const val CAMERA_STREAM = "noxxie-camera"
+        /** O nome que o app do computador dá à tela. */
+        private const val SCREEN_STREAM = "disc-call-screen"
+        /** Quanto o volume anda a cada 20 ms: de 0 a 100% em 250 ms, como no computador. */
+        private const val FADE_STEP = 0.08
         private const val SPEAKING_LEVEL = 0.02
         private const val JOIN_TIMEOUT_MS = 15_000L
         val EMOJI = linkedMapOf(

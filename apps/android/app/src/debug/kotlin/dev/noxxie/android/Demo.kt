@@ -41,7 +41,7 @@ object Demo {
         Channel("c1", "s1", "avisos", ChannelType.TEXT), Channel("c2", "s1", "geral", ChannelType.TEXT),
         Channel("c3", "s1", "reunião-diária", ChannelType.TEXT), Channel("c4", "s1", "design", ChannelType.TEXT, private = true),
         Channel("c5", "s1", "random", ChannelType.TEXT, mute = ChannelMute()),
-        Channel("v1", "s1", "Sala de reunião", ChannelType.VOICE), Channel("v2", "s1", "Foco", ChannelType.VOICE),
+        Channel("v1", "s1", "Sala de reunião", ChannelType.VOICE, tableMode = false), Channel("v2", "s1", "Foco", ChannelType.VOICE),
         Channel("v3", "s1", "Bate-papo", ChannelType.VOICE),
     )
     private var categories = emptyList<ChannelCategory>()
@@ -176,6 +176,8 @@ object Demo {
             "GET servers/*/channels" -> json(if (id == "s1") channels else listOf(Channel("x1", id, "geral", ChannelType.TEXT), Channel("x2", id, "Sala geral", ChannelType.VOICE)))
             "POST servers/*/channels" -> Channel("n${nextId++}", id, field("name")!!, if (field("type") == "voice") ChannelType.VOICE else ChannelType.TEXT, private = field("private") == "true", categoryId = field("categoryId"))
                 .also { channels = channels + it }.let { json(it) }
+            "PUT channels/*/table-mode", "DELETE channels/*/table-mode" -> channels.first { it.id == id }.copy(tableMode = method == "PUT")
+                .also { now -> channels = channels.map { if (it.id == id) now else it } }.let { json(it) }
             "GET servers/*/categories" -> json(if (id == "s1") categories else emptyList())
             "POST servers/*/categories" -> ChannelCategory("k${nextId++}", id, field("name")!!, field("private") == "true")
                 .also { categories = categories + it }.let { json(it) }

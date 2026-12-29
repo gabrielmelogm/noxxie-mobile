@@ -30,6 +30,8 @@ final class VoiceModel {
     /// Quando entramos na chamada, para o tempo decorrido.
     private(set) var since: Date?
     private(set) var participants: [VoiceParticipant] = []
+    /// A sala está em modo mesa, e quem ligou.
+    private(set) var table: TableRoom?
     /// Quem está falando agora, por peerId.
     private(set) var speaking: Set<String> = []
     /// Reação de cada pessoa (por `peerId`), visível por alguns segundos.
@@ -124,6 +126,13 @@ final class VoiceModel {
     /// na lista da API (o app dela também está reconectando) fica até aqui.
     @ObservationIgnored private var graceUntil = Date.distantPast
     @ObservationIgnored private var deadline: Task<Void, Never>?
+    /// Onde escolhemos sentar, até o servidor responder.
+    @ObservationIgnored private var choice = SeatChoice()
+    @ObservationIgnored private var choiceTask: Task<Void, Never>?
+    @ObservationIgnored private var choiceSentAt = Date.distantPast
+    /// A lista como o servidor mandou, sem a nossa escolha pendente.
+    @ObservationIgnored private var confirmedSeat: TableSeat?
+    @ObservationIgnored private var fade: Task<Void, Never>?
     @ObservationIgnored private var meter: Task<Void, Never>?
     @ObservationIgnored private var ringTimer: Task<Void, Never>?
     /// Muda a cada entrada e saída, para ignorar respostas atrasadas.
@@ -244,6 +253,11 @@ final class VoiceModel {
         deadline?.cancel()
         deadline = nil
         participants = []
+        table = nil
+        confirmedSeat = nil
+        forgetChoice()
+        fade?.cancel()
+        fade = nil
         speaking = []
         reactions = [:]
         received = [:]
@@ -396,10 +410,121 @@ final class VoiceModel {
         let screens = participants.filter { $0.screen && $0.peerId != peerId }
         let focusedScreen = focusedVideo.flatMap { id in received[id] }.flatMap { $0.source == .screen ? $0.peerId : nil }
         let heardScreen = focusedScreen ?? (screens.count == 1 ? screens[0].peerId : nil)
+        applyDistances()
         for (id, peer) in peers {
             peer.voiceTrack?.isEnabled = !deafened && participant(id)?.serverMuted != true
             peer.screenAudio?.isEnabled = !deafened && heardScreen == id
         }
+    }
+
+    // MARK: - Modo mesa
+
+    /// A que volume cada pessoa chega: 1 fora do modo mesa.
+    private func distances() -> [String: Double] {
+        guard table != nil, let peerId else { return [:] }
+        return TableMode.volumes(participants, me: peerId)
+    }
+
+    /// Leva a voz de cada um ao volume da mesa dela, aos poucos. O som das
+    /// telas fica de fora.
+    private func applyDistances() {
+        let targets = distances()
+        var moving = false
+        for (id, peer) in peers {
+            let target = targets[id] ?? 1
+            let now = peer.distance ?? target
+            let left = target - now
+            peer.distance = abs(left) <= Self.fadeStep ? target : now
+            if peer.distance != target { moving = true }
+            peer.voiceTrack?.source.volume = peer.distance ?? 1
+        }
+        guard moving, fade == nil else { return }
+        fade = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(20))
+                guard !Task.isCancelled, let self, self.stepDistances() else { break }
+            }
+            if !Task.isCancelled { self?.fade = nil }
+        }
+    }
+
+    /// Quanto muda a cada 20 ms: de 0 a 100% em 250 ms, como no desktop.
+    private static let fadeStep = 0.08
+
+    /// Um passo em direção aos volumes; `false` quando todos chegaram.
+    private func stepDistances() -> Bool {
+        let targets = distances()
+        var moving = false
+        for (id, peer) in peers {
+            let target = targets[id] ?? 1
+            let now = peer.distance ?? target
+            let left = target - now
+            let next = abs(left) <= Self.fadeStep ? target : now + (left > 0 ? Self.fadeStep : -Self.fadeStep)
+            peer.distance = next
+            peer.voiceTrack?.source.volume = next
+            if next != target { moving = true }
+        }
+        return moving
+    }
+
+    /// Senta numa cadeira; os outros veem quando o servidor confirma.
+    func sit(_ seat: TableSeat) { choose(seat, newTable: false) }
+
+    /// Senta numa mesa nova, se ainda cabe uma.
+    func newTable() {
+        let others = participants.filter { $0.peerId != peerId }.map(\.seat)
+        guard let number = TableMode.newTable(others: others) else { return }
+        choose(TableSeat(table: number, chair: 0), newTable: true)
+    }
+
+    private func choose(_ seat: TableSeat, newTable: Bool) {
+        guard joined, droppedAt == nil, table != nil, let me = peerId else { return }
+        let schedule = choice.choose(seat, newTable: newTable)
+        show(seat, for: me)
+        guard schedule else { return }
+        let wait = choiceSentAt.addingTimeInterval(SeatChoice.interval).timeIntervalSinceNow
+        choiceTask = Task { [weak self] in
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled, let self, let command = self.choice.take() else { return }
+            self.choiceSentAt = Date()
+            self.send(command)
+        }
+    }
+
+    private func forgetChoice() {
+        choiceTask?.cancel()
+        choiceTask = nil
+        choice = SeatChoice()
+    }
+
+    private func show(_ seat: TableSeat, for id: String) {
+        guard let index = participants.firstIndex(where: { $0.peerId == id }) else { return }
+        participants[index].seat = seat
+        applyDistances()
+    }
+
+    private func seated(_ id: String, at seat: TableSeat) {
+        guard table != nil else { return }
+        guard id == peerId else { return show(seat, for: id) }
+        confirmedSeat = seat
+        choice.answered()
+        show(choice.seat ?? seat, for: id)
+    }
+
+    /// Volta para onde o servidor nos tem, a não ser que outra escolha esteja a caminho.
+    private func seatRefused(_ message: String) {
+        choice.answered()
+        if choice.seat == nil, let confirmedSeat, let peerId { show(confirmedSeat, for: peerId) }
+        notice = message
+    }
+
+    private func tableChanged(_ next: TableRoom?) {
+        if next == nil { forgetChoice() }
+        let changed = (table == nil) != (next == nil)
+        table = next
+        guard changed, joined, let app else { return }
+        notice = settingsString(next == nil ? "Modo mesa desligado. Todo mundo voltou ao volume normal." : "Modo mesa ligado para todos na sala.",
+                                locale: app.language.locale)
     }
 
     // MARK: - Chamado para uma sala
@@ -441,12 +566,19 @@ final class VoiceModel {
                 rooms[channel] = list
                 roomServers[channel] = serverId
             }
-        case let .voiceParticipants(serverId, channelId, list):
+        case let .voiceParticipants(serverId, channelId, list, table):
             rooms[channelId] = list.isEmpty ? nil : list
             roomServers[channelId] = list.isEmpty ? nil : serverId
-            if channelId == channel?.id, joined { participantsChanged(list) }
-        case let .voiceJoined(channelId, peerId, list):
+            if channelId == channel?.id, joined {
+                tableChanged(table)
+                participantsChanged(list)
+            }
+        case let .voiceSeat(channelId, peerId, seat):
+            guard channelId == channel?.id, joined else { break }
+            seated(peerId, at: seat)
+        case let .voiceJoined(channelId, peerId, list, table):
             guard channelId == channel?.id else { break }
+            self.table = table
             joinedRoom(peerId: peerId, participants: list)
         case let .voiceLeft(channelId, reason, by, to):
             guard channelId == channel?.id else { break }
@@ -486,6 +618,8 @@ final class VoiceModel {
         case let .error(operation, message) where operation == "voice.ring":
             // Sem permissão, a pessoa não está no servidor, já foi chamada há pouco…
             notice = message
+        case let .error(operation, message) where operation == "voice.seat" || operation == "voice.table.new":
+            seatRefused(message)
         case let .error(operation, message) where operation == "voice.join":
             // De castigo, sem acesso, sala cheia…
             if channel != nil, !joined || droppedAt != nil { fail(message) }
@@ -498,8 +632,10 @@ final class VoiceModel {
     /// as mesmas conexões; fora dela, entra de novo do zero.
     private func realtimeReady() {
         guard let channel else { return }
+        let seat = choice.seat ?? participant(peerId ?? "")?.seat
+        forgetChoice()
         if joined, let droppedAt, Date().timeIntervalSince(droppedAt) <= VoiceProtocol.resumeWindow {
-            send(.voiceJoin(channelId: channel.id, muted: microphoneMuted, deafened: deafened, resume: true))
+            send(.voiceJoin(channelId: channel.id, muted: microphoneMuted, deafened: deafened, resume: true, seat: seat))
             graceUntil = Date().addingTimeInterval(20)
             return
         }
@@ -509,7 +645,7 @@ final class VoiceModel {
         joined = false
         droppedAt = nil
         status = .connecting
-        send(.voiceJoin(channelId: channel.id, muted: microphoneMuted, deafened: deafened, resume: false))
+        send(.voiceJoin(channelId: channel.id, muted: microphoneMuted, deafened: deafened, resume: false, seat: seat))
     }
 
     private func joinedRoom(peerId: String, participants list: [VoiceParticipant]) {
@@ -576,6 +712,10 @@ final class VoiceModel {
                 p.peerId != peerId && !listed.contains { $0.peerId == p.peerId } && alive(p.peerId)
             }
             list += pending
+        }
+        if let index = list.firstIndex(where: { $0.peerId == peerId }) {
+            confirmedSeat = list[index].seat
+            if let seat = choice.seat { list[index].seat = seat }
         }
         participants = list
         let silenced = participant(peerId ?? "")?.serverMuted == true

@@ -18,9 +18,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -105,8 +108,11 @@ fun CallScreen() {
         },
         contentWindowInsets = WindowInsets.statusBars,
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 8.dp, 16.dp, 16.dp)) {
-            Stage(call) { chosen = it }
+        val scroll = rememberScrollState()
+        var area by remember { mutableStateOf(Rect.Zero) }
+        Column(Modifier.padding(padding).fillMaxSize().onGloballyPositioned { area = it.boundsInRoot() }.verticalScroll(scroll).padding(16.dp, 8.dp, 16.dp, 16.dp)) {
+            TableModeSwitch(call, room)
+            if (call.table != null) TableHall(call, scroll, { area }) { chosen = it } else Stage(call) { chosen = it }
             if (people.size == 1) Text("Só você por aqui. Chame alguém pelo perfil da pessoa.", Modifier.padding(top = 12.dp), noxxie.subtle, style = MaterialTheme.typography.bodyMedium)
             Text("Na sala · ${people.size}", Modifier.padding(12.dp, 18.dp, 12.dp, 2.dp).semantics { heading() }, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall)
             Column(Modifier.padding(top = 4.dp).layout { measurable, constraints ->

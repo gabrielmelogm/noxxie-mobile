@@ -50,9 +50,12 @@ public enum RealtimeEvent: Sendable {
 
     /// Quem está em cada sala de voz do servidor assinado.
     case serverSnapshot(serverId: String?, channels: [String: [VoiceParticipant]])
-    case voiceParticipants(serverId: String, channelId: String, participants: [VoiceParticipant])
+    /// `table`: a sala está em modo mesa.
+    case voiceParticipants(serverId: String, channelId: String, participants: [VoiceParticipant], table: TableRoom?)
     /// Entramos na sala: `peerId` é o nosso nesta chamada.
-    case voiceJoined(channelId: String, peerId: String, participants: [VoiceParticipant])
+    case voiceJoined(channelId: String, peerId: String, participants: [VoiceParticipant], table: TableRoom?)
+    /// Alguém da sala (a própria pessoa também) sentou numa cadeira.
+    case voiceSeat(channelId: String, peerId: String, seat: TableSeat)
     /// Saímos da sala. `reason`: left, replaced, removed, access, moved
     /// (com `by` e `to`) ou disconnected (com `by`).
     case voiceLeft(channelId: String, reason: String, by: User?, to: Channel?)
@@ -128,10 +131,13 @@ public enum RealtimeEvent: Sendable {
             return .serverSnapshot(serverId: p.serverId, channels: p.channels)
         case "voice.participants":
             let p = try payload(VoiceParticipants.self)
-            return .voiceParticipants(serverId: p.serverId, channelId: p.channelId, participants: p.participants)
+            return .voiceParticipants(serverId: p.serverId, channelId: p.channelId, participants: p.participants, table: p.table)
         case "voice.joined":
             let p = try payload(VoiceJoined.self)
-            return .voiceJoined(channelId: p.channelId, peerId: p.peerId, participants: p.participants)
+            return .voiceJoined(channelId: p.channelId, peerId: p.peerId, participants: p.participants, table: p.table)
+        case "voice.seat":
+            let p = try payload(VoiceSeat.self)
+            return .voiceSeat(channelId: p.channelId, peerId: p.peerId, seat: p.seat)
         case "voice.left":
             let p = try payload(VoiceLeft.self)
             return .voiceLeft(channelId: p.channelId, reason: p.reason, by: p.by, to: p.to)
@@ -170,8 +176,9 @@ public enum RealtimeEvent: Sendable {
     private struct TimeoutUpdated: Decodable { let serverId: String; let serverName: String; let timeout: OwnTimeout? }
     private struct ServerPayload: Decodable { let server: Server }
     private struct ServerSnapshot: Decodable { let serverId: String?; let channels: [String: [VoiceParticipant]] }
-    private struct VoiceParticipants: Decodable { let serverId: String; let channelId: String; let participants: [VoiceParticipant] }
-    private struct VoiceJoined: Decodable { let channelId: String; let peerId: String; let participants: [VoiceParticipant] }
+    private struct VoiceParticipants: Decodable { let serverId: String; let channelId: String; let participants: [VoiceParticipant]; let table: TableRoom? }
+    private struct VoiceJoined: Decodable { let channelId: String; let peerId: String; let participants: [VoiceParticipant]; let table: TableRoom? }
+    private struct VoiceSeat: Decodable { let channelId: String; let peerId: String; let seat: TableSeat }
     private struct VoiceLeft: Decodable { let channelId: String; let reason: String; let by: User?; let to: Channel? }
     private struct VoiceSignal: Decodable { let channelId: String; let peerId: String; let data: SignalPayload }
     private struct VoiceRingEnded: Decodable { let caller: User; let user: User; let channelId: String }
@@ -197,7 +204,12 @@ public enum RealtimeCommand: Sendable, Equatable {
     case typingStart(channelId: String)
     case setPresence(PresenceStatus)
     /// `resume`: voltando à chamada depois de o realtime cair, com o mesmo id.
-    case voiceJoin(channelId: String, muted: Bool, deafened: Bool, resume: Bool)
+    /// `seat`: a cadeira de antes da queda, para sentar nela de novo.
+    case voiceJoin(channelId: String, muted: Bool, deafened: Bool, resume: Bool, seat: TableSeat? = nil)
+    /// Senta numa cadeira das mesas da sala.
+    case voiceSeat(TableSeat)
+    /// Senta numa mesa nova; o servidor escolhe o número.
+    case voiceNewTable
     case voiceLeave
     case voiceState(muted: Bool, deafened: Bool, camera: Bool = false)
     case voiceSignal(peerId: String, data: SignalPayload)
@@ -246,9 +258,16 @@ public enum RealtimeCommand: Sendable, Equatable {
         case let .setPresence(status):
             struct Frame: Encodable { let type = "presence.set"; let status: PresenceStatus }
             data = try encoder.encode(Frame(status: status))
-        case let .voiceJoin(channelId, muted, deafened, resume):
-            struct Frame: Encodable { let type = "voice.join"; let channelId: String; let muted: Bool; let deafened: Bool; let resume: Bool }
-            data = try encoder.encode(Frame(channelId: channelId, muted: muted, deafened: deafened, resume: resume))
+        case let .voiceJoin(channelId, muted, deafened, resume, seat):
+            // `tables`: este app conhece o modo mesa.
+            struct Frame: Encodable { let type = "voice.join"; let channelId: String; let muted: Bool; let deafened: Bool; let resume: Bool; let tables = true; let seat: TableSeat? }
+            data = try encoder.encode(Frame(channelId: channelId, muted: muted, deafened: deafened, resume: resume, seat: seat))
+        case let .voiceSeat(seat):
+            struct Frame: Encodable { let type = "voice.seat"; let table: Int; let chair: Int }
+            data = try encoder.encode(Frame(table: seat.table, chair: seat.chair))
+        case .voiceNewTable:
+            struct Frame: Encodable { let type = "voice.table.new" }
+            data = try encoder.encode(Frame())
         case .voiceLeave:
             struct Frame: Encodable { let type = "voice.leave" }
             data = try encoder.encode(Frame())

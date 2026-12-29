@@ -462,7 +462,7 @@ final class AppModel {
             }
         case .sessionExpired:
             Task { await endSession() }
-        case .pong, .other, .error, .serverSnapshot, .voiceParticipants, .voiceJoined, .voiceLeft, .voiceSignal,
+        case .pong, .other, .error, .serverSnapshot, .voiceParticipants, .voiceJoined, .voiceSeat, .voiceLeft, .voiceSignal,
              .voiceRing, .voiceRingEnded, .voiceReaction, .timeoutUpdated, .timeoutsChanged, .membershipChanged:
             break
 
@@ -518,6 +518,7 @@ final class AppModel {
                 updated.proUntil = me.proUntil
                 updated.proSince = me.proSince
                 updated.showProBadge = me.showProBadge
+                updated.tableTipHidden = me.tableTipHidden
                 updated.limits = me.limits
                 updated.admin = me.admin
                 updated.termsPending = me.termsPending

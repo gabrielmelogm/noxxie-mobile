@@ -28,6 +28,8 @@ final class Peer {
     var voiceReceiver: RTCRtpReceiver?
     var voiceTrack: RTCAudioTrack?
     var screenAudio: RTCAudioTrack?
+    /// A que volume a mesa dela chega agora, a caminho de onde deve ficar.
+    var distance: Double?
 
     init(id: String, pc: RTCPeerConnection, delegate: PeerDelegate) {
         self.id = id
